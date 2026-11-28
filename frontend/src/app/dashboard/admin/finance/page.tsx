@@ -6,7 +6,7 @@ import { useI18n } from '@/lib/i18n-context';
 import { useEffect, useState } from 'react';
 import Image from 'next/image';
 import toast from 'react-hot-toast';
-import { Check, X, FileImage, ExternalLink, RefreshCw, ShieldCheck, Wallet, CreditCard, Save, Tag, RotateCcw, UserRound } from 'lucide-react';
+import { Check, X, FileImage, ExternalLink, RefreshCw, ShieldCheck, Wallet, CreditCard, Save, Tag, RotateCcw, UserRound, CalendarDays } from 'lucide-react';
 import { PageHeader, Badge, EmptyState, BtnSoft, BtnPrimary, type Tone } from '../components';
 import { formatPrice } from '@/lib/format';
 
@@ -39,7 +39,7 @@ interface Enrollment {
     financeOfficerNotes?: string | null;
     reviewedAt?: string | null;
     reviewedBy?: FinanceReviewer | null;
-    student?: { email: string } | null;
+    student?: { id?: string; email: string } | null;
     course?: { titleAr?: string | null; titleEn?: string | null } | null;
     opening?: { price: string; nameAr?: string | null; nameEn?: string | null; isPublished: boolean } | null;
     payments?: EnrollmentPayment[] | null;
@@ -104,7 +104,7 @@ type Filter = 'ALL' | 'PENDING' | 'APPROVED' | 'REJECTED' | 'RESERVED';
 
 export default function AdminFinancePage() {
     const { data: enrollments, loading, error, refetch } = useFetchData<Enrollment[]>('/enrollments/all');
-    const [activeTab, setActiveTab] = useState<'enrollments' | 'payments' | 'refunds'>('enrollments');
+    const [activeTab, setActiveTab] = useState<'enrollments' | 'reservations' | 'payments' | 'refunds'>('enrollments');
     const { data: payments, loading: paymentsLoading, error: paymentsError } = useFetchData<Payment[]>(activeTab === 'payments' ? '/payments' : null);
     const { data: refunds, loading: refundsLoading, error: refundsError, refetch: refetchRefunds } = useFetchData<RefundRequest[]>(activeTab === 'refunds' ? '/refunds' : null);
     const { t, pick, locale } = useI18n();
@@ -126,7 +126,7 @@ export default function AdminFinancePage() {
     const [refundReceiptError, setRefundReceiptError] = useState<string | null>(null);
 
     useEffect(() => {
-        if (activeTab !== 'enrollments') return;
+        if (activeTab !== 'enrollments' && activeTab !== 'reservations') return;
         const refreshVisible = () => {
             if (document.visibilityState === 'visible') void refetch({ silent: true });
         };
@@ -147,6 +147,7 @@ export default function AdminFinancePage() {
     };
 
     const filtered = (enrollments || []).filter(e => statusFilter === 'ALL' || e.status === statusFilter);
+    const reservations = (enrollments || []).filter(e => e.status === 'RESERVED');
 
     const handleVerify = async (id: string, status: 'APPROVED' | 'REJECTED') => {
         if (status === 'REJECTED' && !reason.trim()) {
@@ -315,6 +316,18 @@ export default function AdminFinancePage() {
                     <Wallet size={16} /> {t('finance.tab_payments')}
                 </button>
                 <button
+                    onClick={() => setActiveTab('reservations')}
+                    className={`inline-flex shrink-0 whitespace-nowrap items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-black transition-all duration-200 ${activeTab === 'reservations'
+                        ? 'bg-gradient-to-br from-brand-navy to-brand-navy-dark text-white shadow-lg shadow-black/25 border border-white/10'
+                        : 'text-gray-500 dark:text-gray-400 hover:text-gray-600 dark:hover:text-gray-300'
+                        }`}
+                >
+                    <CalendarDays size={16} /> {t('finance.tab_reservations')}
+                    <span className={`min-w-5 h-5 px-1.5 rounded-full text-[10px] font-black inline-flex items-center justify-center ${activeTab === 'reservations' ? 'bg-brand-gold text-brand-navy-dark' : 'bg-gray-100 dark:bg-white/10 text-gray-600 dark:text-gray-300'}`}>
+                        {counts.RESERVED.toLocaleString(locale)}
+                    </span>
+                </button>
+                <button
                     onClick={() => setActiveTab('refunds')}
                     className={`inline-flex shrink-0 whitespace-nowrap items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-black transition-all duration-200 ${activeTab === 'refunds'
                         ? 'bg-gradient-to-br from-brand-navy to-brand-navy-dark text-white shadow-lg shadow-black/25 border border-white/10'
@@ -324,6 +337,59 @@ export default function AdminFinancePage() {
                     <RotateCcw size={16} /> {t('finance.tab_refunds')}
                 </button>
             </div>
+
+            {activeTab === 'reservations' && (
+                <section className="space-y-4 animate-fade-in">
+                    <div className="flex flex-wrap items-start justify-between gap-3 rounded-2xl border border-sky-200 bg-sky-50 p-4 dark:border-sky-400/15 dark:bg-sky-400/5">
+                        <div>
+                            <h2 className="font-black text-brand-navy dark:text-white">{t('finance.reservations_title')}</h2>
+                            <p className="mt-1 text-sm text-gray-600 dark:text-gray-300">{t('finance.reservations_description')}</p>
+                        </div>
+                        <span className="rounded-full bg-sky-100 px-3 py-1 text-sm font-black text-sky-800 dark:bg-sky-400/10 dark:text-sky-200">
+                            {counts.RESERVED.toLocaleString(locale)}
+                        </span>
+                    </div>
+
+                    {error && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-red-600 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-400">{error}</div>}
+
+                    {loading ? (
+                        <div className="flex h-40 items-center justify-center font-bold text-gray-500 dark:text-gray-400">{t('finance.loading')}</div>
+                    ) : reservations.length === 0 ? (
+                        <EmptyState icon={CalendarDays} title={t('finance.no_reservations')} />
+                    ) : (
+                        <div className="admin-table-wrap animate-fade-in-up">
+                            <table className="admin-table text-left">
+                                <thead>
+                                    <tr>
+                                        <th>{t('finance.col_student')}</th>
+                                        <th>{t('finance.col_course')}</th>
+                                        <th>{t('finance.col_reservation_date')}</th>
+                                        <th>{t('admin.col_status')}</th>
+                                    </tr>
+                                </thead>
+                                <tbody className="divide-y divide-gray-200 dark:divide-white/5">
+                                    {reservations.map(enrollment => (
+                                        <tr key={enrollment.id} className="animate-fade-in hover:bg-gray-100 dark:hover:bg-white/5">
+                                            <td className="p-4">
+                                                <div className="font-bold text-brand-navy dark:text-gray-200">{enrollment.student?.email || t('finance.unknown_student')}</div>
+                                                <div className="mt-1 font-mono text-[10px] text-gray-500 dark:text-gray-400">{enrollment.id}</div>
+                                            </td>
+                                            <td className="p-4">
+                                                <div className="font-bold text-brand-navy dark:text-white">{pick(enrollment.course, 'title')}</div>
+                                                {pick(enrollment.opening, 'name') && <div className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">{pick(enrollment.opening, 'name')}</div>}
+                                            </td>
+                                            <td className="p-4 text-sm text-gray-600 dark:text-gray-300">{new Date(enrollment.createdAt).toLocaleString(locale)}</td>
+                                            <td className="p-4">
+                                                <Badge tone={statusTone.RESERVED} dot>{t('statuses.reserved')}</Badge>
+                                            </td>
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
+                        </div>
+                    )}
+                </section>
+            )}
 
             {activeTab === 'enrollments' && (<>
                 {/* Stats */}
