@@ -47,6 +47,7 @@ import { LiveSessionsModule } from './live-sessions/live-sessions.module';
 import { OperationsModule } from './operations/operations.module';
 import { HomepageModule } from './homepage/homepage.module';
 import { CourseInterestsModule } from './course-interests/course-interests.module';
+import { WhatsAppModule } from './whatsapp/whatsapp.module';
 
 @Module({
     imports: [
@@ -98,6 +99,7 @@ import { CourseInterestsModule } from './course-interests/course-interests.modul
         OperationsModule,
         HomepageModule,
         CourseInterestsModule,
+        WhatsAppModule,
     ],
     providers: [
         // Replaces the default in-process counter store. Without this the limit

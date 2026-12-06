@@ -37,7 +37,7 @@ function setLocaleCookie(res: NextResponse, locale: Locale) {
 }
 
 // --- Phase 8: origin split (admin console vs learner/instructor app) --------
-// Two deployments of this same app, told apart by env at build time:
+// The same app can serve two isolated surfaces on different origins:
 //
 //   APP_MODE = 'learner' (default): serves the platform, refuses the admin
 //     console and the operations center — those pages do not exist on this
@@ -45,10 +45,32 @@ function setLocaleCookie(res: NextResponse, locale: Locale) {
 //   APP_MODE = 'admin': serves only the admin console, shared auth pages and
 //     the course-management screens admins genuinely use. Learner-only
 //     sections answer 404 rather than being shared across origins.
+//   APP_MODE = 'combined': selects the surface from the request hostname,
+//     allowing both isolated origins to share one Railway frontend service.
 //
 // The API side of the same wall is `src/common/surface-gate.ts` on the
 // backend: admin tokens are only useful against the admin API host.
-const APP_MODE = (process.env.NEXT_PUBLIC_APP_MODE || process.env.APP_MODE || 'learner') === 'admin' ? 'admin' : 'learner';
+type AppMode = 'admin' | 'learner';
+const ADMIN_FRONTEND_HOST = 'm.o2.h.laxalab.com';
+const ADMIN_PROXY_TOKEN_HEADER = 'x-laxalab-admin-proxy-token';
+const ADMIN_PROXY_HOST_HEADER = 'x-laxalab-admin-proxy-host';
+
+function isTrustedAdminProxy(req: NextRequest): boolean {
+    const secret = process.env.ADMIN_PROXY_SECRET;
+    return !!secret
+        && req.headers.get(ADMIN_PROXY_TOKEN_HEADER) === secret
+        && req.headers.get(ADMIN_PROXY_HOST_HEADER) === ADMIN_FRONTEND_HOST;
+}
+
+function appModeForRequest(req: NextRequest): AppMode {
+    const configuredMode = process.env.NEXT_PUBLIC_APP_MODE || process.env.APP_MODE || 'learner';
+    if (configuredMode === 'admin') return 'admin';
+    if (configuredMode === 'combined') {
+        const hostname = (req.headers.get('host') || req.nextUrl.hostname).split(':')[0].toLowerCase();
+        return hostname === ADMIN_FRONTEND_HOST || isTrustedAdminProxy(req) ? 'admin' : 'learner';
+    }
+    return 'learner';
+}
 
 const ADMIN_ONLY = [
     '/dashboard/admin',
@@ -83,8 +105,8 @@ function notFound(): NextResponse {
     );
 }
 
-function allowedOnThisOrigin(base: string): boolean {
-    if (APP_MODE === 'admin') {
+function allowedOnThisOrigin(base: string, appMode: AppMode): boolean {
+    if (appMode === 'admin') {
         if (base === '/register') return false;
         return !LEARNER_ONLY_ON_ADMIN.some((p) => under(base, p));
     }
@@ -93,6 +115,7 @@ function allowedOnThisOrigin(base: string): boolean {
 
 export function middleware(req: NextRequest) {
     const { pathname } = req.nextUrl;
+    const appMode = appModeForRequest(req);
 
     // Never touch API routes, Next internals or static files.
     if (pathname.startsWith('/api') || pathname.startsWith('/_next') || SKIP_PATHS.includes(pathname) || EXT_RE.test(pathname)) {
@@ -106,7 +129,7 @@ export function middleware(req: NextRequest) {
     // The origin split runs on the locale-stripped path so `/ar/...` and
     // `/en/...` are judged identically, and before the locale redirect so a
     // refused path never leaks through an extra hop.
-    if (!allowedOnThisOrigin(base)) {
+    if (!allowedOnThisOrigin(base, appMode)) {
         return notFound();
     }
 
@@ -124,7 +147,7 @@ export function middleware(req: NextRequest) {
         const url = req.nextUrl.clone();
         // The admin origin's home IS the admin console: the marketing landing
         // page and the shared dashboard home have no meaning there.
-        url.pathname = APP_MODE === 'admin' && (base === '/' || base === '/dashboard')
+        url.pathname = appMode === 'admin' && (base === '/' || base === '/dashboard')
             ? '/dashboard/admin'
             : base;
         const headers = new Headers(req.headers);
@@ -148,6 +171,11 @@ export function middleware(req: NextRequest) {
     const locale = getPreferredLocale(req);
     const url = req.nextUrl.clone();
     url.pathname = `/${locale}${pathname}`;
+    if (appMode === 'admin' && isTrustedAdminProxy(req)) {
+        url.hostname = ADMIN_FRONTEND_HOST;
+        url.protocol = 'https:';
+        url.port = '';
+    }
     const res = NextResponse.redirect(url, 307);
     res.headers.set('Cache-Control', 'no-store, no-cache, must-revalidate');
     setLocaleCookie(res, locale);

@@ -17,7 +17,7 @@ export class GoogleStrategy extends PassportStrategy(Strategy, 'google') {
         const clientSecret = process.env.GOOGLE_CLIENT_SECRET?.trim();
         const callbackURL = process.env.GOOGLE_CALLBACK_URL?.trim()
             || (process.env.NODE_ENV === 'production'
-                ? 'https://laxalab-api-public.onrender.com/auth/google/callback'
+                ? 'https://api.laxalab.com/auth/google/callback'
                 : 'http://localhost:3001/auth/google/callback');
 
         super({

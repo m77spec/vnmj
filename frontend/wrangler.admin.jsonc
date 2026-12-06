@@ -1,6 +1,7 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "laxalab-admin",
+  "account_id": "3a21220a162f90995cfa3fc382404cfc",
   "main": ".open-next/worker.js",
   "compatibility_date": "2025-03-25",
   "compatibility_flags": ["nodejs_compat"],
@@ -12,7 +13,8 @@
   "vars": {
     "APP_MODE": "admin",
     "NEXT_PUBLIC_APP_MODE": "admin",
-    "NEXT_PUBLIC_API_URL": "https://laxalab-api-admin.onrender.com",
+    "NEXT_PUBLIC_API_URL": "https://mh2o-admin-api.laxalab.com",
+    "NEXT_PUBLIC_ADMIN_API_URL": "https://mh2o-admin-api.laxalab.com",
     "NEXT_PUBLIC_SITE_URL": "https://m.o2.h.laxalab.com"
   },
   "observability": {

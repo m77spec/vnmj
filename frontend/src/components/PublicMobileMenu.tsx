@@ -60,7 +60,7 @@ export default function PublicMobileMenu({ dark }: { dark?: boolean }) {
                     <div className={drawerCls}>
                         <div className={`p-5 border-b ${dividerCls} flex items-center justify-between`}>
                             <img
-                                src={isDark ? '/logos/LaxaLab_Academy_Horizontal_Reverse_4K.png' : '/logos/LaxaLab_Academy_Horizontal_Primary_4K.png'}
+                                src={isDark ? '/logos/LaxaLab_Academy_Horizontal_Reverse.webp' : '/logos/LaxaLab_Academy_Horizontal_Primary.webp'}
                                 alt="Laxalab Academy"
                                 className="h-8 w-auto object-contain"
                             />

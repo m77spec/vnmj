@@ -76,6 +76,7 @@ test('SECURITY: FINANCE and COURSE_MANAGER are disjoint where it matters', () =>
         PERMISSIONS.USERS_READ,
         PERMISSIONS.AUDIT_READ,
         PERMISSIONS.OPS_MANAGE,
+        PERMISSIONS.WHATSAPP_MANAGE,
         PERMISSIONS.INSTRUCTORS_REVIEW,
     ]) {
         assert.ok(!finance.includes(permission), `FINANCE must not hold ${permission}`);
@@ -92,6 +93,7 @@ test('SECURITY: FINANCE and COURSE_MANAGER are disjoint where it matters', () =>
         PERMISSIONS.USERS_ROLE,
         PERMISSIONS.USERS_DELETE,
         PERMISSIONS.OPS_MANAGE,
+        PERMISSIONS.WHATSAPP_MANAGE,
     ]) {
         assert.ok(!manager.includes(permission), `COURSE_MANAGER must not hold ${permission}`);
     }
@@ -119,6 +121,7 @@ test('an instructor can teach but cannot administer the platform', () => {
         PERMISSIONS.FINANCE_READ,
         PERMISSIONS.AUDIT_READ,
         PERMISSIONS.OPS_MANAGE,
+        PERMISSIONS.WHATSAPP_MANAGE,
     ]) {
         assert.ok(!instructor.includes(permission), `an instructor must not hold ${permission}`);
     }

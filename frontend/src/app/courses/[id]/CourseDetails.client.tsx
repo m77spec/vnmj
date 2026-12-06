@@ -553,7 +553,7 @@ export default function CourseDetailsPage({ initialCourse }: { initialCourse?: C
                     className="flex items-center cursor-pointer"
                 >
                     <img
-                        src="/logos/LaxaLab_Academy_Horizontal_Reverse_4K.png"
+                        src="/logos/LaxaLab_Academy_Horizontal_Reverse.webp"
                         alt="Laxalab Academy"
                         className="h-8 sm:h-10 md:h-12 w-auto max-w-[45vw] object-contain"
                     />

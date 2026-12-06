@@ -36,7 +36,7 @@ export default function MarketingShell({ children, title, subtitle }: { children
             <header className={`px-4 sm:px-6 lg:px-8 py-4 flex flex-wrap lg:flex-nowrap items-center justify-between gap-x-4 gap-y-3 sticky top-0 z-50 ${dark ? 'bg-brand-navy-dark/85 backdrop-blur-xl border-b border-white/5' : 'glass-panel'}`}>
                 <Link href="/" className="flex items-center">
                     <img
-                        src={dark ? '/logos/LaxaLab_Academy_Horizontal_Reverse_4K.png' : '/logos/LaxaLab_Academy_Horizontal_Primary_4K.png'}
+                        src={dark ? '/logos/LaxaLab_Academy_Horizontal_Reverse.webp' : '/logos/LaxaLab_Academy_Horizontal_Primary.webp'}
                         alt="Laxalab Academy Logo"
                         className="h-9 sm:h-10 lg:h-12 w-auto max-w-[50vw] object-contain transition-transform duration-300 hover:scale-[1.02]"
                     />
@@ -102,7 +102,7 @@ export default function MarketingShell({ children, title, subtitle }: { children
                 <div className="max-w-5xl mx-auto px-6 grid grid-cols-1 md:grid-cols-3 gap-10">
                     <div>
                         <img
-                            src={dark ? '/logos/LaxaLab_Academy_Stacked_Reverse_4K.png' : '/logos/LaxaLab_Academy_Stacked_Primary_4K.png'}
+                            src={dark ? '/logos/LaxaLab_Academy_Stacked_Reverse.webp' : '/logos/LaxaLab_Academy_Stacked_Primary.webp'}
                             alt="Laxalab Logo"
                             className="h-20 w-auto object-contain mb-4"
                         />

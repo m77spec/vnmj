@@ -12,6 +12,7 @@ COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 # We disable telemetry to opt out of Next.js collecting usage data.
 ENV NEXT_TELEMETRY_DISABLED 1
+ENV NEXT_OUTPUT=standalone
 
 # If there is a root lockfile, better explicitly copy it if turbopack complains? 
 # In a docker image, it's separated anyway.
@@ -22,6 +23,12 @@ ENV NEXT_TELEMETRY_DISABLED 1
 # image bakes the correct URL. Note: no "/api" suffix (backend has no global prefix).
 ARG NEXT_PUBLIC_API_URL=https://backend-production-e991.up.railway.app
 ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
+ARG NEXT_PUBLIC_ADMIN_API_URL=https://mh2o-admin-api.laxalab.com
+ENV NEXT_PUBLIC_ADMIN_API_URL=$NEXT_PUBLIC_ADMIN_API_URL
+ARG NEXT_PUBLIC_SITE_URL=https://laxalab.com
+ENV NEXT_PUBLIC_SITE_URL=$NEXT_PUBLIC_SITE_URL
+ARG NEXT_PUBLIC_APP_MODE=combined
+ENV NEXT_PUBLIC_APP_MODE=$NEXT_PUBLIC_APP_MODE
 
 RUN NEXT_PUBLIC_API_URL="$(echo "$NEXT_PUBLIC_API_URL" | sed 's#/api/*$##')" npm run build
 

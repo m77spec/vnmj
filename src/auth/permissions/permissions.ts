@@ -71,6 +71,7 @@ export const PERMISSIONS = {
     GAMIFICATION_MANAGE: 'gamification:manage',
     OPS_READ: 'ops:read',
     OPS_MANAGE: 'ops:manage',
+    WHATSAPP_MANAGE: 'whatsapp:manage',
     SYSTEM_READ: 'system:read',
 } as const;
 

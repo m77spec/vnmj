@@ -8,18 +8,18 @@ import ProtectedRoute from '@/components/ProtectedRoute';
 import BrandLogo from '@/components/BrandLogo';
 import { usePathname } from 'next/navigation';
 import type { Role } from '@/lib/auth-context';
-
-const APP_MODE = process.env.NEXT_PUBLIC_APP_MODE === 'admin' ? 'admin' : 'learner';
-const PLATFORM_ROLES: Role[] = APP_MODE === 'admin'
-    ? ['ADMIN', 'FINANCE', 'COURSE_MANAGER']
-    : ['STUDENT', 'INSTRUCTOR'];
+import { useAppMode } from '@/lib/app-mode';
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
     const pathname = usePathname();
+    const appMode = useAppMode();
+    const platformRoles: Role[] = appMode === 'admin'
+        ? ['ADMIN', 'FINANCE', 'COURSE_MANAGER']
+        : ['STUDENT', 'INSTRUCTOR'];
     const isCoursePlayer = /^\/(?:(?:ar|en)\/)?dashboard\/courses\/[^/]+\/player\/?$/.test(pathname);
 
     return (
-        <ProtectedRoute allowedRoles={PLATFORM_ROLES}>
+        <ProtectedRoute allowedRoles={platformRoles}>
             <div className="flex min-h-screen min-w-0 overflow-x-clip bg-gray-50 dark:bg-brand-navy-dark">
                 {!isCoursePlayer && <Sidebar />}
 

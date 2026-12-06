@@ -1,5 +1,6 @@
 'use client';
 import Link from 'next/link';
+import Image from 'next/image';
 import { useEffect, useMemo, useState } from 'react';
 import { BookOpen, Award, Shield, Users, GraduationCap, ChevronRight, Sparkles, PlayCircle, Play, Camera, Send, Hash, Globe, Mail, Clock, Target, MapPin, Route, Phone, MessageCircle } from 'lucide-react';
 import { useI18n } from '@/lib/i18n-context';
@@ -10,7 +11,8 @@ import { formatNumber } from '@/lib/format';
 import AnnouncementBanner from '@/components/AnnouncementBanner';
 import MarketingShell from '@/components/MarketingShell';
 import CourseCard, { type PublicCourse } from '@/components/CourseCard';
-import { api } from '@/lib/api';
+import { API_BASE_URL, api } from '@/lib/api';
+import type { PublicInstructorCard } from '@/lib/public-instructor';
 import { DEFAULT_HOMEPAGE_CONFIG, hasHomepageFeaturedOpening, localizedHomepageText, mergeHomepageConfig, type HomepageConfig, type HomepageSectionId } from '@/lib/homepage-config';
 
 interface HomeLearningPath {
@@ -22,6 +24,11 @@ interface HomeLearningPath {
   courses?: { course?: { id: string } | null }[];
 }
 
+interface HomeInstructor extends PublicInstructorCard {
+  courseCount: number;
+  openingCount: number;
+}
+
 export default function Home() {
   const { t, pick, locale } = useI18n();
   const { dark } = useTheme();
@@ -31,6 +38,7 @@ export default function Home() {
   const [isPreview, setIsPreview] = useState(false);
   const { data: stats } = useFetchData<{ courses: number; instructors: number; enrollments: number; certificates: number } | null>('/public/stats');
   const { data: homeCourses, loading: homeCoursesLoading } = useFetchData<PublicCourse[]>('/public/courses');
+  const { data: homeInstructors, loading: homeInstructorsLoading, error: homeInstructorsError } = useFetchData<HomeInstructor[]>('/public/instructors');
   const { data: homeLearningPaths, error: homeLearningPathsError } = useFetchData<HomeLearningPath[]>('/learning-paths');
   const [activePathId, setActivePathId] = useState('');
 
@@ -146,9 +154,12 @@ export default function Home() {
             {/* The brand word used to be re-typed here as styled text, which
                 read as a second, unofficial logo next to the real one in the
                 header. Show the actual mark instead. */}
-            <img
-              src={dark ? '/logos/LaxaLab_Academy_Horizontal_Reverse_4K.png' : '/logos/LaxaLab_Academy_Horizontal_Primary_4K.png'}
+            <Image
+              src={dark ? '/logos/LaxaLab_Academy_Horizontal_Reverse.webp' : '/logos/LaxaLab_Academy_Horizontal_Primary.webp'}
               alt="Laxalab Academy"
+              width={900}
+              height={181}
+              unoptimized
               className="mx-auto mt-4 block h-12 w-auto max-w-[75vw] object-contain sm:h-14 md:h-16"
             />
           </h2>
@@ -177,6 +188,68 @@ export default function Home() {
           </div>
         </div>
       </div>
+
+      <div className="mx-auto mt-6 grid w-full max-w-6xl grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        {[
+          {
+            href: '/courses',
+            icon: BookOpen,
+            labelKey: 'home_promo_courses_label',
+            titleKey: 'home_promo_courses_title',
+            descKey: 'home_promo_courses_desc',
+            actionKey: 'home_promo_courses_action',
+            accent: 'from-brand-gold/20 to-brand-gold/5',
+          },
+          {
+            href: '/instructors',
+            icon: Users,
+            labelKey: 'home_promo_instructors_label',
+            titleKey: 'home_promo_instructors_title',
+            descKey: 'home_promo_instructors_desc',
+            actionKey: 'home_promo_instructors_action',
+            accent: 'from-sky-500/15 to-sky-500/5',
+          },
+          {
+            href: '/join-as-instructor',
+            icon: GraduationCap,
+            labelKey: 'home_promo_teach_label',
+            titleKey: 'home_promo_teach_title',
+            descKey: 'home_promo_teach_desc',
+            actionKey: 'home_promo_teach_action',
+            accent: 'from-emerald-500/15 to-emerald-500/5',
+            instructorOnly: true,
+          },
+        ].filter((promo) => !promo.instructorOnly || user?.role !== 'INSTRUCTOR').map((promo) => (
+          <Link
+            key={promo.titleKey}
+            href={promo.href}
+            className={`group relative flex min-h-44 flex-col overflow-hidden rounded-3xl border p-6 text-start transition-all duration-300 hover:-translate-y-1 hover:shadow-xl ${dark ? 'border-white/10 bg-brand-navy-dark hover:border-brand-gold/40' : 'border-gray-200/80 bg-white hover:border-brand-gold/50 hover:shadow-brand-navy/10'}`}
+          >
+            <div className={`absolute inset-0 bg-gradient-to-br ${promo.accent} opacity-70`} />
+            <div className="relative flex h-full flex-col">
+              <div className="mb-5 flex items-center justify-between gap-3">
+                <span className={`inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-black ${dark ? 'bg-white/10 text-brand-gold-light' : 'bg-brand-gold/10 text-brand-gold-dark'}`}>
+                  <Sparkles size={14} />
+                  {t(`landing.${promo.labelKey}`)}
+                </span>
+                <span className={`flex h-11 w-11 items-center justify-center rounded-2xl ${dark ? 'bg-white/10 text-brand-gold-light' : 'bg-white/80 text-brand-navy shadow-sm'}`}>
+                  <promo.icon size={21} />
+                </span>
+              </div>
+              <h3 className={`text-lg font-black ${dark ? 'text-white' : 'text-brand-navy'}`}>
+                {t(`landing.${promo.titleKey}`)}
+              </h3>
+              <p className={`mt-2 text-sm leading-relaxed ${dark ? 'text-gray-300' : 'text-gray-600'}`}>
+                {t(`landing.${promo.descKey}`)}
+              </p>
+              <span className={`mt-auto inline-flex items-center gap-1 pt-5 text-sm font-black ${dark ? 'text-brand-gold-light' : 'text-brand-navy'}`}>
+                {t(`landing.${promo.actionKey}`)}
+                <ChevronRight className="rtl:rotate-180 transition-transform group-hover:translate-x-1 rtl:group-hover:-translate-x-1" size={16} />
+              </span>
+            </div>
+          </Link>
+        ))}
+      </div>
       </div>
 
         {/* Features Section */}
@@ -185,9 +258,12 @@ export default function Home() {
             <h3 className={`mb-3 text-3xl font-black sm:text-4xl ${dark ? 'text-white' : 'text-brand-navy'}`}>
               {text('why_heading')}
             </h3>
-            <img
-              src={dark ? '/logos/LaxaLab_Academy_Horizontal_Mono_White_4K.png' : '/logos/LaxaLab_Academy_Horizontal_Mono_Navy_4K.png'}
+            <Image
+              src={dark ? '/logos/LaxaLab_Academy_Horizontal_Mono_White.webp' : '/logos/LaxaLab_Academy_Horizontal_Mono_Navy.webp'}
               alt="Laxalab Academy"
+              width={900}
+              height={181}
+              unoptimized
               className="mx-auto h-10 md:h-12 w-auto max-w-[70vw] object-contain"
             />
             <p className={`max-w-xl mx-auto text-lg leading-relaxed ${dark ? 'text-gray-400' : 'text-gray-500'}`}>{text('why_desc')}</p>
@@ -344,6 +420,100 @@ export default function Home() {
               {activePathId ? t('explore.no_results') : t('explore.no_courses')}
             </p>
           )}
+
+          <div className="mt-16 border-t border-gray-200/70 pt-12 dark:border-white/10">
+            <div className="mb-8 flex flex-col gap-4 text-center sm:flex-row sm:items-end sm:justify-between sm:text-start">
+              <div className="space-y-2">
+                <h3 className={`text-3xl font-black sm:text-4xl ${dark ? 'text-white' : 'text-brand-navy'}`}>
+                  {t('landing.home_instructors_heading')}
+                </h3>
+                <p className={`max-w-xl text-lg leading-relaxed ${dark ? 'text-gray-400' : 'text-gray-500'}`}>
+                  {t('landing.home_instructors_desc')}
+                </p>
+              </div>
+              <Link href="/instructors" className={`inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-xl border px-6 py-3 text-sm font-bold transition-all duration-300 ${dark ? 'border-white/10 text-gray-300 hover:border-brand-gold hover:text-brand-gold-light' : 'border-gray-200 text-brand-navy hover:border-brand-gold hover:text-brand-gold-dark'}`}>
+                {t('landing.home_instructors_view_all')}
+                <ChevronRight className="rtl:rotate-180" size={16} />
+              </Link>
+            </div>
+
+            {homeInstructorsError && (
+              <div role="alert" className={`mb-6 rounded-xl border p-4 text-sm font-semibold ${dark ? 'border-red-500/20 bg-red-500/10 text-red-300' : 'border-red-200 bg-red-50 text-red-700'}`}>
+                {homeInstructorsError}
+              </div>
+            )}
+
+            {homeInstructorsLoading ? (
+              <div className="grid grid-cols-1 gap-8 md:grid-cols-3">
+                {[0, 1, 2].map((item) => (
+                  <div key={item} className={`animate-pulse rounded-3xl border p-7 ${dark ? 'border-white/10 bg-brand-navy' : 'border-gray-100 bg-white'}`}>
+                    <div className="mx-auto mb-5 h-24 w-24 rounded-2xl bg-gray-200 dark:bg-gray-800" />
+                    <div className="mx-auto mb-3 h-5 w-2/3 rounded-full bg-gray-200 dark:bg-gray-700" />
+                    <div className="mx-auto h-4 w-1/2 rounded-full bg-gray-200 dark:bg-gray-700" />
+                  </div>
+                ))}
+              </div>
+            ) : homeInstructors && homeInstructors.length > 0 ? (
+              <div className="grid grid-cols-1 gap-8 md:grid-cols-3">
+                {homeInstructors.slice(0, 3).map((instructor) => {
+                  const name = pick(instructor, 'name');
+                  const jobTitle = pick(instructor, 'jobTitle');
+                  const specialty = pick(instructor, 'specialty');
+
+                  return (
+                    <Link
+                      key={instructor.id}
+                      href={`/instructors/${instructor.id}`}
+                      className={`group flex h-full flex-col items-center rounded-3xl border p-7 text-center shadow-sm transition-all duration-300 hover:-translate-y-1 hover:shadow-xl ${dark ? 'border-white/10 bg-brand-navy hover:border-brand-gold/50' : 'border-gray-100 bg-white hover:border-brand-gold/50'}`}
+                    >
+                      {instructor.avatarUrl ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={`${API_BASE_URL}${instructor.avatarUrl}`}
+                          alt={name || ''}
+                          loading="lazy"
+                          className="mb-5 h-24 w-24 rounded-2xl border border-brand-gold/30 object-cover transition-transform duration-300 group-hover:scale-105"
+                        />
+                      ) : (
+                        <div className="mb-5 flex h-24 w-24 items-center justify-center rounded-2xl bg-brand-navy text-3xl font-black text-brand-gold transition-transform duration-300 group-hover:scale-105">
+                          {(name || '?').trim().charAt(0).toUpperCase()}
+                        </div>
+                      )}
+
+                      <h4 className={`mb-1 break-words text-lg font-black ${dark ? 'text-white' : 'text-brand-navy'}`} dir="auto">
+                        {name || t('instructorProfile.not_filled')}
+                      </h4>
+                      {jobTitle && (
+                        <p className="mb-1 text-sm font-bold text-brand-gold-dark dark:text-brand-gold-light" dir="auto">
+                          {jobTitle}
+                        </p>
+                      )}
+                      {specialty && (
+                        <p className={`mb-5 text-xs font-semibold ${dark ? 'text-gray-400' : 'text-gray-500'}`} dir="auto">
+                          {specialty}
+                        </p>
+                      )}
+
+                      <div className="mt-auto flex w-full items-center gap-3 pt-4">
+                        <div className={`flex-1 rounded-2xl py-3 ${dark ? 'bg-white/5' : 'bg-brand-mist/60'}`}>
+                          <p className={`text-xl font-black ${dark ? 'text-white' : 'text-brand-navy'}`}>{formatNumber(instructor.courseCount, locale)}</p>
+                          <p className={`flex items-center justify-center gap-1 text-xs font-bold ${dark ? 'text-gray-400' : 'text-gray-500'}`}>
+                            <BookOpen size={13} className="text-brand-gold" /> {t('instructorProfile.courses_suffix')}
+                          </p>
+                        </div>
+                        <div className={`flex-1 rounded-2xl py-3 ${dark ? 'bg-white/5' : 'bg-brand-mist/60'}`}>
+                          <p className={`text-xl font-black ${dark ? 'text-white' : 'text-brand-navy'}`}>{formatNumber(instructor.openingCount, locale)}</p>
+                          <p className={`flex items-center justify-center gap-1 text-xs font-bold ${dark ? 'text-gray-400' : 'text-gray-500'}`}>
+                            <Users size={13} className="text-brand-gold" /> {t('instructorProfile.cohorts_suffix')}
+                          </p>
+                        </div>
+                      </div>
+                    </Link>
+                  );
+                })}
+              </div>
+            ) : null}
+          </div>
         </section>
 
         {/* About Section */}

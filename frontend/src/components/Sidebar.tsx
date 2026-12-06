@@ -73,7 +73,7 @@ export default function Sidebar() {
                 <div className="border-b border-line px-5 pb-4 pt-6">
                     <div className="flex flex-col gap-3">
                         <img
-                            src={dark ? '/logos/LaxaLab_Academy_Horizontal_Reverse_4K.png' : '/logos/LaxaLab_Academy_Horizontal_Primary_4K.png'}
+                            src={dark ? '/logos/LaxaLab_Academy_Horizontal_Reverse.webp' : '/logos/LaxaLab_Academy_Horizontal_Primary.webp'}
                             alt="Laxalab Academy"
                             className="mx-auto h-10 w-auto object-contain"
                         />

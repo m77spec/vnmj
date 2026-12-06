@@ -45,6 +45,7 @@ const EXPECTED_ADMIN_CONTROLLERS = [
     'src/operations/admin-operations.controller.ts',
     'src/payment-gateways/admin-payment-gateways.controller.ts',
     'src/support-tickets/admin-support-tickets.controller.ts',
+    'src/whatsapp/whatsapp.controller.ts',
 ];
 
 const adminControllers = walk(SRC)

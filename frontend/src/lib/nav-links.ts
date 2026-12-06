@@ -30,6 +30,7 @@ import {
     CircleHelp,
     Mail,
     UserRoundPlus,
+    MessageCircle,
     type LucideIcon,
 } from 'lucide-react';
 
@@ -195,6 +196,7 @@ export function groupAdminNavLinks(
             hrefs: [
                 '/dashboard/admin/tickets',
                 '/dashboard/admin/contact-requests',
+                '/dashboard/admin/whatsapp',
                 '/dashboard/admin/requests',
                 '/dashboard/admin/chats',
                 '/dashboard/admin/announcements',
@@ -277,6 +279,7 @@ export function buildAdminNavLinks(t: (key: string) => string): NavLink[] {
         { name: t('admin.nav_system'), href: '/dashboard/admin/system', icon: Settings, roles: ['ADMIN'] },
         { name: t('admin.nav_tickets'), href: '/dashboard/admin/tickets', icon: LifeBuoy, roles: ['ADMIN', 'COURSE_MANAGER'] },
         { name: t('admin.nav_contact_requests'), href: '/dashboard/admin/contact-requests', icon: MessageSquare, roles: ['ADMIN', 'COURSE_MANAGER'] },
+        { name: t('admin.nav_whatsapp'), href: '/dashboard/admin/whatsapp', icon: MessageCircle, roles: ['ADMIN'] },
         { name: t('admin.nav_requests'), href: '/dashboard/admin/requests', icon: CalendarClock, roles: ['ADMIN', 'COURSE_MANAGER'] },
         { name: t('admin.nav_chats'), href: '/dashboard/admin/chats', icon: MessagesSquare, roles: ['ADMIN', 'COURSE_MANAGER'] },
         { name: t('admin.nav_announcements'), href: '/dashboard/admin/announcements', icon: Megaphone, roles: ['ADMIN', 'COURSE_MANAGER'] },

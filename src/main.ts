@@ -15,6 +15,10 @@ import { AllExceptionsFilter } from './common/all-exceptions.filter';
 import { bodyParserErrorHandler } from './common/body-parser-error.middleware';
 import { getStoredObject, isMissingStoredObject, isObjectStorageEnabled } from './common/upload-storage';
 
+function isPublicCourseCover(relativePath: string): boolean {
+    return /^courses\/cover\/[^/]+\.(?:avif|gif|jpe?g|png|webp)$/i.test(relativePath);
+}
+
 function validateEnvVars() {
     const requiredVars = ['DATABASE_URL', 'JWT_SECRET'];
     const missing = requiredVars.filter(key => !process.env[key]);
@@ -112,7 +116,12 @@ async function bootstrap() {
             try {
                 const file = await getStoredObject(`uploads/${relativePath}`);
                 res.setHeader('X-Content-Type-Options', 'nosniff');
-                res.setHeader('Cache-Control', 'private, no-store');
+                res.setHeader(
+                    'Cache-Control',
+                    isPublicCourseCover(relativePath)
+                        ? 'public, max-age=86400, stale-while-revalidate=604800'
+                        : 'private, no-store',
+                );
                 res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
                 res.setHeader('Content-Type', file.contentType || 'application/octet-stream');
                 if (file.contentLength !== undefined) res.setHeader('Content-Length', file.contentLength);
@@ -154,7 +163,15 @@ async function bootstrap() {
         prefix: '/uploads',
         setHeaders: (res, filePath) => {
             res.setHeader('X-Content-Type-Options', 'nosniff');
-            res.setHeader('Cache-Control', 'private, no-store');
+            const relativePath = filePath
+                .slice(join(process.cwd(), 'uploads').length + 1)
+                .replace(/[\\/]/g, '/');
+            res.setHeader(
+                'Cache-Control',
+                isPublicCourseCover(relativePath)
+                    ? 'public, max-age=86400, stale-while-revalidate=604800'
+                    : 'private, no-store',
+            );
             // Allow the frontend origin to embed uploaded media (helmet defaults CORP to same-origin)
             res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
             // Only preview-safe media types render inline; everything else downloads

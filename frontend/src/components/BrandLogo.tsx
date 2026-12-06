@@ -33,18 +33,19 @@ export default function BrandLogo({
 
     const src = variant === 'stacked'
         ? isDark
-            ? '/logos/LaxaLab_Academy_Stacked_Reverse_4K.png'
-            : '/logos/LaxaLab_Academy_Stacked_Primary_4K.png'
+            ? '/logos/LaxaLab_Academy_Stacked_Reverse.webp'
+            : '/logos/LaxaLab_Academy_Stacked_Primary.webp'
         : isDark
-            ? '/logos/LaxaLab_Academy_Horizontal_Reverse_4K.png'
-            : '/logos/LaxaLab_Academy_Horizontal_Primary_4K.png';
+            ? '/logos/LaxaLab_Academy_Horizontal_Reverse.webp'
+            : '/logos/LaxaLab_Academy_Horizontal_Primary.webp';
 
     return (
         <Image
             src={src}
             alt={alt}
-            width={4096}
-            height={variant === 'stacked' ? 1693 : 822}
+            width={variant === 'stacked' ? 700 : 900}
+            height={variant === 'stacked' ? 289 : 181}
+            unoptimized
             className={className}
         />
     );

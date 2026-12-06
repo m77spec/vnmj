@@ -98,7 +98,7 @@ export default function AdminSystemPage() {
                         <div className="bg-gray-100/60 dark:bg-white/5 rounded-xl p-4">
                             <div className="text-xs font-bold text-gray-500 dark:text-gray-400 mb-1.5">{t('admin.app_name_label')}</div>
                             <img
-                                src={dark ? '/logos/LaxaLab_Academy_Horizontal_Reverse_4K.png' : '/logos/LaxaLab_Academy_Horizontal_Primary_4K.png'}
+                                src={dark ? '/logos/LaxaLab_Academy_Horizontal_Reverse.webp' : '/logos/LaxaLab_Academy_Horizontal_Primary.webp'}
                                 alt="Laxalab Academy"
                                 className="h-6 md:h-7 w-auto max-w-[85%] object-contain"
                             />

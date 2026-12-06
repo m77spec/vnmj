@@ -100,7 +100,7 @@ export default function MobileSidebar() {
                         <div className="flex items-center justify-between border-b border-line p-5">
                             <div className="flex min-w-0 flex-col gap-2">
                                 <img
-                                    src={dark ? '/logos/LaxaLab_Academy_Horizontal_Reverse_4K.png' : '/logos/LaxaLab_Academy_Horizontal_Primary_4K.png'}
+                                    src={dark ? '/logos/LaxaLab_Academy_Horizontal_Reverse.webp' : '/logos/LaxaLab_Academy_Horizontal_Primary.webp'}
                                     alt="Laxalab Academy"
                                     className="h-8 w-auto object-contain"
                                 />

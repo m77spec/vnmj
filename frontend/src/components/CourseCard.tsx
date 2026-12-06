@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
+import Image from 'next/image';
 import {
     BookOpen,
     Bell,
@@ -168,10 +169,13 @@ export default function CourseCard({
             {/* Cover */}
             <Link href={`/courses/${course.id}`} className={`relative block overflow-hidden ${variant === 'featured' ? 'h-56' : 'h-52'}`}>
                 {course.coverImageUrl ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
+                    <Image
                         src={`${API_BASE_URL}${course.coverImageUrl}`}
                         alt={pick(course, 'title') || ''}
+                        fill
+                        sizes={variant === 'featured'
+                            ? '(max-width: 640px) 100vw, (max-width: 1280px) 50vw, 400px'
+                            : '(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 360px'}
                         className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-105"
                     />
                 ) : (

@@ -148,7 +148,7 @@ export default function AdminOverviewPage() {
 
             <div className="flex items-center gap-3 text-xs text-gray-500 dark:text-gray-400 font-bold">
                 <img
-                    src={dark ? '/logos/LaxaLab_Academy_Horizontal_Reverse_4K.png' : '/logos/LaxaLab_Academy_Horizontal_Primary_4K.png'}
+                    src={dark ? '/logos/LaxaLab_Academy_Horizontal_Reverse.webp' : '/logos/LaxaLab_Academy_Horizontal_Primary.webp'}
                     alt="Laxalab Academy"
                     className="h-5 w-auto max-w-[45vw] object-contain"
                 />

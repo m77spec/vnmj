@@ -10,9 +10,9 @@ import { useTheme } from '@/lib/theme-context';
 import LanguageSwitcher from '@/components/LanguageSwitcher';
 import { Home } from 'lucide-react';
 import { clearPostAuthRedirect, getPostAuthRedirect } from '@/lib/auth-redirect';
+import { useAppMode } from '@/lib/app-mode';
 
 // Each application surface accepts only its own account roles.
-const APP_MODE = (process.env.NEXT_PUBLIC_APP_MODE || 'learner') === 'admin' ? 'admin' : 'learner';
 const PRIVILEGED_ROLES = ['ADMIN', 'FINANCE', 'COURSE_MANAGER'];
 
 function getTokenPayload(token: string): { sub?: string; email?: string; role?: string } | null {
@@ -35,6 +35,7 @@ export default function LoginPage() {
 }
 
 function LoginForm() {
+    const appMode = useAppMode();
     const searchParams = useSearchParams();
     const [email, setEmail] = useState(searchParams?.get('email') || '');
     const [password, setPassword] = useState('');
@@ -73,7 +74,7 @@ function LoginForm() {
                 return;
             }
             const privileged = PRIVILEGED_ROLES.includes(payload.role);
-            if ((APP_MODE === 'learner' && privileged) || (APP_MODE === 'admin' && !privileged)) {
+            if ((appMode === 'learner' && privileged) || (appMode === 'admin' && !privileged)) {
                 setError(t('auth.login_failed'));
                 return;
             }
@@ -160,7 +161,7 @@ function LoginForm() {
             <div className={`w-full max-w-md backdrop-blur-2xl p-6 sm:p-10 rounded-[2rem] relative z-10 transition-all duration-500 ${dark ? 'bg-brand-navy-dark/90 shadow-[0_20px_60px_rgb(0,0,0,0.4)] border border-white/10 hover:border-white/20' : 'bg-white shadow-xl border border-gray-200 hover:shadow-2xl'}`}>
                 <div className="text-center mb-8">
                     <img
-                        src={dark ? '/logos/LaxaLab_Academy_Stacked_Reverse_4K.png' : '/logos/LaxaLab_Academy_Stacked_Primary_4K.png'}
+                        src={dark ? '/logos/LaxaLab_Academy_Stacked_Reverse.webp' : '/logos/LaxaLab_Academy_Stacked_Primary.webp'}
                         alt="Laxalab Academy"
                         className="h-24 w-auto object-contain mx-auto mb-2 drop-shadow-sm"
                     />
@@ -247,7 +248,7 @@ function LoginForm() {
                 </form>
 
                 <div className="mt-8 text-center space-y-3">
-                    {APP_MODE !== 'admin' && (
+                    {appMode !== 'admin' && (
                     <p className={`text-sm font-semibold ${dark ? 'text-gray-400' : 'text-gray-600'}`}>
                         {t('auth.dont_have_account')}{' '}
                         <a href="/register" className={`font-black transition-colors ${dark ? 'text-brand-gold-light hover:text-brand-gold' : 'text-brand-gold-dark hover:text-brand-gold'}`}>
