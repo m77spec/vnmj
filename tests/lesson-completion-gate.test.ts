@@ -45,6 +45,7 @@ function makeHarness(h: {
         },
         courseOpening: {
             findUnique: async () => null,
+            findMany: async () => [],
         },
         enrollment: {
             findUnique: async (args: any) => {

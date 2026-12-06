@@ -50,11 +50,14 @@ describe('SECURITY: learning content exposure', () => {
                         status: 'PENDING',
                     }),
                 },
+                courseOpening: { findMany: async () => [] },
                 course: { findUnique: async () => ({ contentType: 'RECORDED' }) },
                 module: {
                     findMany: async () => [{
                         id: 'module-1',
+                        titleAr: 'الدرس',
                         titleEn: 'Lesson',
+                        orderIndex: 1,
                         videoUrl: 'https://media.example/lesson.mp4',
                         files: [{ url: '/uploads/lesson.pdf' }],
                         links: [{ url: 'https://resources.example' }],

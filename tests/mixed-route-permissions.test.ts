@@ -73,6 +73,11 @@ const EXPECTED_PERMISSIONS: Record<string, [string, string, string][]> = {
     ],
     'src/grades/grades.controller.ts': [
         ['GET', 'openings/:openingId/roster', 'GRADES_READ'],
+        ['GET', 'openings/:openingId/gradebook', 'GRADES_READ'],
+        ['PUT', 'openings/:openingId/gradebook/categories', 'GRADES_WRITE'],
+        ['PUT', 'openings/:openingId/gradebook/items', 'GRADES_WRITE'],
+        ['PUT', 'openings/:openingId/gradebook/overrides', 'GRADES_WRITE'],
+        ['DELETE', 'openings/:openingId/gradebook/overrides/:enrollmentId/:sourceType/:sourceId', 'GRADES_WRITE'],
         ['GET', 'openings/:openingId/assessments', 'GRADES_READ'],
         ['POST', 'openings/:openingId/assessments', 'GRADES_WRITE'],
         ['PATCH', 'assessments/:id', 'GRADES_WRITE'],
@@ -112,6 +117,7 @@ const EXPECTED_PERMISSIONS: Record<string, [string, string, string][]> = {
         ['GET', ':id', 'USERS_READ'],
         ['PATCH', ':id', 'USERS_WRITE'],
         ['PATCH', ':id/role', 'USERS_ROLE'],
+        ['PATCH', ':id/public-instructors-page', 'USERS_WRITE'],
         ['PATCH', ':id/two-factor/disable', 'USERS_WRITE'],
         ['DELETE', ':id', 'USERS_DELETE'],
     ],
@@ -126,6 +132,9 @@ const EXPECTED_PERMISSIONS: Record<string, [string, string, string][]> = {
         ['POST', 'admin/manage/opening/:openingId', 'CONTENT_WRITE'],
         ['PATCH', 'admin/manage/opening/:openingId/:id', 'CONTENT_WRITE'],
         ['DELETE', 'admin/manage/opening/:openingId/:id', 'CONTENT_DELETE'],
+        ['GET', 'admin/manage/opening/:openingId/:id/attempts', 'CONTENT_READ'],
+        ['POST', 'admin/manage/opening/:openingId/:id/attempts/:enrollmentId/grant', 'CONTENT_WRITE'],
+        ['DELETE', 'admin/manage/opening/:openingId/:id/attempts/:enrollmentId', 'CONTENT_WRITE'],
     ],
     'src/lms/lessons.controller.ts': [],
     'src/rubrics/rubrics.controller.ts': [
@@ -262,7 +271,7 @@ function classLevelRoles(src: string, consts: Map<string, string[]>): string[] |
 
 test('Phase 4 fixture is wired and fully annotated', () => {
     const total = Object.values(EXPECTED_PERMISSIONS).reduce((sum, rows) => sum + rows.length, 0);
-    assert.equal(total, 99, 'the mixed-surface fixture drifted from the 99 annotated platform routes');
+    assert.equal(total, 108, 'the mixed-surface fixture drifted from the 108 annotated platform routes');
 
     for (const rel of MIXED_CONTROLLERS) {
         const src = readFileSync(join(ROOT, rel), 'utf8');

@@ -1,5 +1,6 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { CourseEvaluationMetric, CourseEvaluationQuestionType } from '@prisma/client';
 import { CourseEvaluationsService } from '../src/lms/course-evaluations.service';
 
 function makeHarness(options: {
@@ -13,6 +14,35 @@ function makeHarness(options: {
   const awards: string[] = [];
   let saved = options.evaluation ?? null;
   const modules = [{ id: 'lesson-1' }, { id: 'lesson-2' }];
+  const questions = [
+    {
+      id: 'course-rating',
+      promptAr: 'قيّم الدورة',
+      promptEn: 'Rate the course',
+      type: CourseEvaluationQuestionType.RATING,
+      metric: CourseEvaluationMetric.COURSE,
+      isRequired: true,
+      options: null,
+    },
+    {
+      id: 'instructor-rating',
+      promptAr: 'قيّم المدرّب',
+      promptEn: 'Rate the instructor',
+      type: CourseEvaluationQuestionType.RATING,
+      metric: CourseEvaluationMetric.INSTRUCTOR,
+      isRequired: true,
+      options: null,
+    },
+    {
+      id: 'comment',
+      promptAr: 'ملاحظات',
+      promptEn: 'Comments',
+      type: CourseEvaluationQuestionType.TEXT,
+      metric: CourseEvaluationMetric.GENERAL,
+      isRequired: false,
+      options: null,
+    },
+  ];
   const prisma: any = {
     enrollment: {
       findUnique: async () => ({
@@ -36,6 +66,9 @@ function makeHarness(options: {
     },
     quiz: {
       findMany: async () => options.failedQuiz ? [{ attempts: [{ passed: false }] }] : [],
+    },
+    courseEvaluationForm: {
+      upsert: async () => ({ id: 'form-1', questions }),
     },
     courseEvaluation: {
       create: async (args: any) => {
@@ -77,9 +110,11 @@ describe('end-of-course evaluations', () => {
   test('submission records both ratings against the batch instructor and rewards completion once', async () => {
     const { service, writes, awards } = makeHarness();
     const result = await service.submit('course-1', 'student-1', {
-      courseRating: 5,
-      instructorRating: 4,
-      commentAr: '  دورة ممتازة  ',
+      answers: [
+        { questionId: 'course-rating', value: 5 },
+        { questionId: 'instructor-rating', value: 4 },
+        { questionId: 'comment', value: '  دورة ممتازة  ' },
+      ],
     });
 
     assert.equal(result.submitted, true);
@@ -94,12 +129,22 @@ describe('end-of-course evaluations', () => {
   test('each evaluation rating must be an integer from one through five', async () => {
     const { service, writes } = makeHarness();
     await assert.rejects(
-      () => service.submit('course-1', 'student-1', { courseRating: 6, instructorRating: 4 }),
-      /courseRating must be an integer between 1 and 5/,
+      () => service.submit('course-1', 'student-1', {
+        answers: [
+          { questionId: 'course-rating', value: 6 },
+          { questionId: 'instructor-rating', value: 4 },
+        ],
+      }),
+      /Rating answers must be an integer between 1 and 5/,
     );
     await assert.rejects(
-      () => service.submit('course-1', 'student-1', { courseRating: 4, instructorRating: 2.5 }),
-      /instructorRating must be an integer between 1 and 5/,
+      () => service.submit('course-1', 'student-1', {
+        answers: [
+          { questionId: 'course-rating', value: 4 },
+          { questionId: 'instructor-rating', value: 2.5 },
+        ],
+      }),
+      /Rating answers must be an integer between 1 and 5/,
     );
     assert.equal(writes.length, 0);
   });
