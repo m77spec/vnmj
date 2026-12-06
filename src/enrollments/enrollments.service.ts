@@ -488,6 +488,13 @@ export class EnrollmentsService {
         }
 
         return this.prisma.$transaction(async (tx) => {
+            if (gatewayId) {
+                const gateway = await tx.paymentGateway.findUnique({ where: { id: gatewayId } });
+                if (!gateway || !gateway.isActive) {
+                    throw new BadRequestException('The selected payment method is not available');
+                }
+            }
+
             let existing = await tx.enrollment.findUnique({
                 where: { studentId_courseId: { studentId, courseId } }
             });

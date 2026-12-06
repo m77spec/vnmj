@@ -6,7 +6,7 @@ import { AuditService } from '../audit/audit.service';
 import { ChatService } from '../chat/chat.service';
 import { FinanceService } from '../finance/finance.service';
 import { Role, PaymentStatus, EnrollmentStatus } from '@prisma/client';
-import { claimSeat, assertOpeningEligible, CapacityConflictException } from '../common/opening-seats';
+import { claimSeat, releaseSeat, assertOpeningEligible, CapacityConflictException } from '../common/opening-seats';
 import { Prisma } from '@prisma/client';
 import Stripe from 'stripe';
 import { getFrontendUrl } from '../common/frontend-url';
@@ -198,26 +198,32 @@ export class PaymentsService {
             } catch (chatErr) {
               console.error('[Stripe Webhook] Batch chat sync failed:', (chatErr as Error).message);
             }
+            await this.audit.logAction(`Stripe payment ${paymentId} confirmed (intent ${intent.id})`, undefined, payment.studentId).catch(() => {});
           } catch (err) {
             // The seat claim inside the transaction rolled everything back;
             // the student paid but there is no seat. Auto-refund + notify so we
             // never hold money without an enrollment.
             if (err instanceof CapacityConflictException) {
               console.error(`[Stripe Webhook] Auto-refunding ${paymentId}: opening ${payment.openingId} is at capacity.`);
-              if (payment.providerRef) {
-                try {
-                  await this.stripe.refunds.create({ payment_intent: payment.providerRef });
-                } catch (refundErr) {
-                  console.error('[Stripe Webhook] Auto-refund failed:', (refundErr as Error).message);
-                }
+              if (!payment.providerRef) {
+                throw new ConflictException('Stripe payment intent reference is missing for auto-refund');
+              }
+              try {
+                await this.stripe.refunds.create({ payment_intent: payment.providerRef });
+              } catch (refundErr) {
+                console.error('[Stripe Webhook] Auto-refund failed:', (refundErr as Error).message);
+                // Do not record the webhook or mark the payment refunded unless
+                // Stripe confirmed the refund. Stripe will retry this delivery.
+                throw refundErr;
               }
               await this.prisma.$transaction(async (tx) => {
-                await tx.webhookEvent.create({ data: { id: event.id, type: event.type, paymentId } }).catch(() => {});
+                await tx.webhookEvent.create({ data: { id: event.id, type: event.type, paymentId } });
                 await tx.payment.update({
                   where: { id: paymentId },
                   data: { status: PaymentStatus.REFUNDED, refundedAt: new Date() },
                 });
               });
+              await this.audit.logAction(`Stripe payment ${paymentId} auto-refunded (intent ${intent.id})`, undefined, payment.studentId).catch(() => {});
               await this.notifications.notify({
                 userId: payment.studentId,
                 type: 'payment.refunded',
@@ -297,15 +303,18 @@ export class PaymentsService {
         where: { id: paymentId },
         data: { status: PaymentStatus.CANCELLED },
       });
-      // If the linked enrollment is still awaiting review for this payment,
-      // release it back to RESERVED so the student can re-apply later.
+      // Cancellation abandons the application, returns its held seat, and
+      // permits a later re-application under the same student/course record.
       if (payment.enrollmentId) {
         const enrollment = await tx.enrollment.findUnique({ where: { id: payment.enrollmentId } });
         if (enrollment && (enrollment.status === EnrollmentStatus.PENDING || enrollment.status === EnrollmentStatus.RESERVED)) {
           await tx.enrollment.update({
             where: { id: payment.enrollmentId },
-            data: { status: EnrollmentStatus.RESERVED },
+            data: { status: EnrollmentStatus.REVOKED },
           });
+          if (enrollment.openingId) {
+            await releaseSeat(tx, enrollment.openingId);
+          }
         }
       }
       return p;
