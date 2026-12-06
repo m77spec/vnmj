@@ -4,9 +4,10 @@ import { EnrollmentsController } from './enrollments.controller';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { ChatModule } from '../chat/chat.module';
 import { FinanceModule } from '../finance/finance.module';
+import { PaymentReceiptsModule } from '../receipts/payment-receipts.module';
 
 @Module({
-    imports: [NotificationsModule, ChatModule, FinanceModule],
+    imports: [NotificationsModule, ChatModule, FinanceModule, PaymentReceiptsModule],
     controllers: [EnrollmentsController],
     providers: [EnrollmentsService],
 })

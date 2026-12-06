@@ -177,6 +177,14 @@
         "coupon_total": "الإجمالي بعد الخصم",
         "coupon_remove": "إزالة"
     },
+    "paymentReceipts": {
+        "heading": "سندات دفع الدورات",
+        "loading": "جارٍ تحميل سندات الدفع...",
+        "empty": "ستظهر هنا سندات الدفع بعد تأكيد السداد.",
+        "download": "تنزيل PDF",
+        "downloaded": "تم تنزيل سند الدفع.",
+        "download_failed": "تعذر تنزيل سند الدفع."
+    },
     "profile": {
         "loading": "جارٍ تحميل ملفك الشخصي...",
         "edit_profile": "تعديل الملف",
@@ -1058,6 +1066,15 @@
         "col_reservation_date": "تاريخ الحجز",
         "no_reservations": "لا توجد حجوزات مقاعد حالياً.",
         "tab_payments": "سجل الدفعات",
+        "tab_receipts": "سندات الدفع",
+        "receipts_description": "سجل سندات القبض الصادرة تلقائيًا بعد اعتماد الدفع أو تأكيده. يتضمن المستلم والدورة والمبلغ وطريقة الدفع ووقت التسليم داخل المنصة.",
+        "receipts_empty": "لا توجد سندات دفع صادرة بعد.",
+        "receipt_number": "رقم السند",
+        "receipt_paid_at": "وقت السداد",
+        "receipt_delivered_at": "وقت التسليم",
+        "download_receipt": "تنزيل PDF",
+        "receipt_downloaded": "تم تنزيل سند الدفع.",
+        "receipt_download_failed": "تعذر تنزيل سند الدفع.",
         "tab_refunds": "طلبات الاسترداد",
         "recent_records": "السجلات الحديثة",
         "auto_refresh": "تتحدث السجلات تلقائيًا كل 30 ثانية وعند العودة إلى الصفحة.",

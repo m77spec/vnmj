@@ -209,65 +209,66 @@ model User {
   openingInstructorGrants        OpeningInstructorGrant[]        @relation("OpeningInstructor")
   openingInstructorGrantsCreated OpeningInstructorGrant[]        @relation("OpeningInstructorGrantor")
   enrollments                    Enrollment[]
-  reviewedEnrollments            Enrollment[]                   @relation("EnrollmentReviewedBy")
+  reviewedEnrollments            Enrollment[]                    @relation("EnrollmentReviewedBy")
   certificates                   Certificate[]
   certificatesSigned             Certificate[]                   @relation("CertificateInstructor")
   certificateInstructorSignature CertificateInstructorSignature?
 
   // Certificates this staff member released on paper. Named separately from
   // `certificates`, which is the student side of the same table.
-  printedCertificates       Certificate[]              @relation("CertificatePrintedBy")
-  auditLogs                 AuditLog[]
-  visitSessions             VisitSession[]
-  operationsAccess          OperationsAllowlistEntry[] @relation("OperationsAllowlisted")
-  operationsGranted         OperationsAllowlistEntry[] @relation("OperationsGrantedBy")
-  operationsSettingsChanges OperationsSetting[]        @relation("OperationsChangedBy")
-  applications              InstructorApplication[]
-  tickets                   SupportTicket[]
-  sentMessages              Message[]                  @relation("SentMessages")
-  receivedMessages          Message[]                  @relation("ReceivedMessages")
-  sentStudentMessageRequests StudentMessageRequest[]   @relation("StudentMessageRequestSender")
-  receivedStudentMessageRequests StudentMessageRequest[] @relation("StudentMessageRequestRecipient")
-  openingRequests           OpeningRequest[]
-  closeRequests             CloseRequest[]
-  courseSuggestions         CourseSuggestion[]
-  refreshTokens             RefreshToken[]
-  passwordResetTokens       PasswordResetToken[]
-  emailVerificationTokens   EmailVerificationToken[]
-  notifications             Notification[]
-  notificationPreferences   NotificationPreference?
-  payments                  Payment[]
-  wishlist                  Wishlist[]
-  reviews                   CourseReview[]
-  referralsMade             Referral[]                 @relation("Referrer")
-  couponRedemptions         CouponRedemption[]
-  blogPosts                 BlogPost[]
-  announcements             Announcement[]
-  chatMemberships           ChatRoomMember[]
-  chatMessages              ChatMessage[]
-  directChatsAsStudent      DirectChat[]               @relation("DirectChatStudent")
-  directChatsAsInstructor   DirectChat[]               @relation("DirectChatInstructor")
-  directMessages            DirectMessage[]
-  discussionPosts           DiscussionPost[]
-  discussionReplies         DiscussionReply[]
-  instructorRatingsReceived InstructorRating[]         @relation("InstructorRatingReceived")
-  instructorRatingsGiven    InstructorRating[]         @relation("InstructorRatingGiven")
-  courseEvaluationsReceived CourseEvaluation[]         @relation("CourseEvaluationInstructor")
-  points                    UserPoints?
-  pointLogs                 PointLog[]
-  learningPathsCreated      LearningPath[]
-  learningPathEnrollments   LearningPathEnrollment[]
-  learningSessions          LearningSession[]
-  peerReviewsGiven          PeerReview[]
-  announcementBoardPosts    AnnouncementBoard[]
-  refundRequests            RefundRequest[]            @relation("RefundRequests")
-  reviewedRefundRequests    RefundRequest[]            @relation("RefundReviewedBy")
-  completedRefundRequests   RefundRequest[]            @relation("RefundCompletedBy")
-  attendanceMarked          SessionAttendance[]        @relation("AttendanceMarkedBy")
-  financeExpensesCreated    FinanceExpense[]           @relation("FinanceExpenseCreatedBy")
-  financeExpensesApproved   FinanceExpense[]           @relation("FinanceExpenseApprovedBy")
-  financeExpensesPaid       FinanceExpense[]           @relation("FinanceExpensePaidBy")
-  financeExpensesInstructor FinanceExpense[]           @relation("FinanceExpenseInstructor")
+  printedCertificates            Certificate[]              @relation("CertificatePrintedBy")
+  auditLogs                      AuditLog[]
+  visitSessions                  VisitSession[]
+  operationsAccess               OperationsAllowlistEntry[] @relation("OperationsAllowlisted")
+  operationsGranted              OperationsAllowlistEntry[] @relation("OperationsGrantedBy")
+  operationsSettingsChanges      OperationsSetting[]        @relation("OperationsChangedBy")
+  applications                   InstructorApplication[]
+  tickets                        SupportTicket[]
+  sentMessages                   Message[]                  @relation("SentMessages")
+  receivedMessages               Message[]                  @relation("ReceivedMessages")
+  sentStudentMessageRequests     StudentMessageRequest[]    @relation("StudentMessageRequestSender")
+  receivedStudentMessageRequests StudentMessageRequest[]    @relation("StudentMessageRequestRecipient")
+  openingRequests                OpeningRequest[]
+  closeRequests                  CloseRequest[]
+  courseSuggestions              CourseSuggestion[]
+  refreshTokens                  RefreshToken[]
+  passwordResetTokens            PasswordResetToken[]
+  emailVerificationTokens        EmailVerificationToken[]
+  notifications                  Notification[]
+  notificationPreferences        NotificationPreference?
+  payments                       Payment[]
+  paymentReceipts                PaymentReceipt[]
+  wishlist                       Wishlist[]
+  reviews                        CourseReview[]
+  referralsMade                  Referral[]                 @relation("Referrer")
+  couponRedemptions              CouponRedemption[]
+  blogPosts                      BlogPost[]
+  announcements                  Announcement[]
+  chatMemberships                ChatRoomMember[]
+  chatMessages                   ChatMessage[]
+  directChatsAsStudent           DirectChat[]               @relation("DirectChatStudent")
+  directChatsAsInstructor        DirectChat[]               @relation("DirectChatInstructor")
+  directMessages                 DirectMessage[]
+  discussionPosts                DiscussionPost[]
+  discussionReplies              DiscussionReply[]
+  instructorRatingsReceived      InstructorRating[]         @relation("InstructorRatingReceived")
+  instructorRatingsGiven         InstructorRating[]         @relation("InstructorRatingGiven")
+  courseEvaluationsReceived      CourseEvaluation[]         @relation("CourseEvaluationInstructor")
+  points                         UserPoints?
+  pointLogs                      PointLog[]
+  learningPathsCreated           LearningPath[]
+  learningPathEnrollments        LearningPathEnrollment[]
+  learningSessions               LearningSession[]
+  peerReviewsGiven               PeerReview[]
+  announcementBoardPosts         AnnouncementBoard[]
+  refundRequests                 RefundRequest[]            @relation("RefundRequests")
+  reviewedRefundRequests         RefundRequest[]            @relation("RefundReviewedBy")
+  completedRefundRequests        RefundRequest[]            @relation("RefundCompletedBy")
+  attendanceMarked               SessionAttendance[]        @relation("AttendanceMarkedBy")
+  financeExpensesCreated         FinanceExpense[]           @relation("FinanceExpenseCreatedBy")
+  financeExpensesApproved        FinanceExpense[]           @relation("FinanceExpenseApprovedBy")
+  financeExpensesPaid            FinanceExpense[]           @relation("FinanceExpensePaidBy")
+  financeExpensesInstructor      FinanceExpense[]           @relation("FinanceExpenseInstructor")
 }
 
 model Course {
@@ -399,27 +400,27 @@ model CourseOpening {
   instructor             User     @relation("OpeningInstructors", fields: [instructorId], references: [id], onDelete: Restrict)
   instructorSharePercent Decimal? @db.Decimal(5, 2)
 
-  enrollments      Enrollment[]
-  messages         Message[]
+  enrollments            Enrollment[]
+  messages               Message[]
   studentMessageRequests StudentMessageRequest[]
-  assessments      Assessment[]
-  gradeCategories  GradeCategory[]
-  gradebookItems   GradebookItem[]
-  closeRequests    CloseRequest[]
-  tasks            CourseTask[]
-  payments         Payment[]
-  chatRoom         ChatRoom?
-  announcements    Announcement[]
-  calendarEvents   CalendarEvent[]
-  refundRequests   RefundRequest[]
-  liveSessions     LiveSession[]
-  chapters         Chapter[]
-  modules          Module[]
-  quizzes          Quiz[]
-  moduleContents   OpeningModuleContent[]
-  instructorGrants OpeningInstructorGrant[]
-  financeExpenses  FinanceExpense[]
-  evaluations      CourseEvaluation[]
+  assessments            Assessment[]
+  gradeCategories        GradeCategory[]
+  gradebookItems         GradebookItem[]
+  closeRequests          CloseRequest[]
+  tasks                  CourseTask[]
+  payments               Payment[]
+  chatRoom               ChatRoom?
+  announcements          Announcement[]
+  calendarEvents         CalendarEvent[]
+  refundRequests         RefundRequest[]
+  liveSessions           LiveSession[]
+  chapters               Chapter[]
+  modules                Module[]
+  quizzes                Quiz[]
+  moduleContents         OpeningModuleContent[]
+  instructorGrants       OpeningInstructorGrant[]
+  financeExpenses        FinanceExpense[]
+  evaluations            CourseEvaluation[]
 
   @@index([archivedAt])
 }
@@ -630,20 +631,20 @@ model Enrollment {
 
   // The opening/batch the student joined (null when it was only a seat reservation
   // on a course that is not open yet).
-  openingId String?
-  opening   CourseOpening? @relation(fields: [openingId], references: [id], onDelete: SetNull)
-  reviewedBy User?         @relation("EnrollmentReviewedBy", fields: [reviewedById], references: [id], onDelete: SetNull)
+  openingId  String?
+  opening    CourseOpening? @relation(fields: [openingId], references: [id], onDelete: SetNull)
+  reviewedBy User?          @relation("EnrollmentReviewedBy", fields: [reviewedById], references: [id], onDelete: SetNull)
 
-  grades           Grade[]
-  gradeOverrides   GradeOverride[]
-  submissions      TaskSubmission[]
-  payments         Payment[]
-  lessonProgress   LessonProgress[]
-  courseEvaluation CourseEvaluation?
-  lessonNotes      LessonNote[]
-  quizAttempts     QuizAttempt[]
+  grades            Grade[]
+  gradeOverrides    GradeOverride[]
+  submissions       TaskSubmission[]
+  payments          Payment[]
+  lessonProgress    LessonProgress[]
+  courseEvaluation  CourseEvaluation?
+  lessonNotes       LessonNote[]
+  quizAttempts      QuizAttempt[]
   quizAttemptGrants QuizAttemptGrant[]
-  attendance       SessionAttendance[]
+  attendance        SessionAttendance[]
 
   // A student can only enroll in a specific course once (or have one active record)
   @@unique([studentId, courseId])
@@ -1039,15 +1040,15 @@ model Grade {
 }
 
 model GradeOverride {
-  id           String   @id @default(uuid())
-  sourceType   String
-  sourceId     String
-  score        Float
+  id            String   @id @default(uuid())
+  sourceType    String
+  sourceId      String
+  score         Float
   originalScore Float?
-  notes        String?
-  updatedById  String?
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  notes         String?
+  updatedById   String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 
   enrollmentId String
   enrollment   Enrollment @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
@@ -1082,16 +1083,16 @@ model Message {
 }
 
 model StudentMessageRequest {
-  id          String                       @id @default(uuid())
-  status      StudentMessageRequestStatus  @default(PENDING)
-  createdAt   DateTime                     @default(now())
-  updatedAt   DateTime                     @updatedAt
+  id          String                      @id @default(uuid())
+  status      StudentMessageRequestStatus @default(PENDING)
+  createdAt   DateTime                    @default(now())
+  updatedAt   DateTime                    @updatedAt
   requesterId String
-  requester   User                         @relation("StudentMessageRequestSender", fields: [requesterId], references: [id], onDelete: Cascade)
+  requester   User                        @relation("StudentMessageRequestSender", fields: [requesterId], references: [id], onDelete: Cascade)
   recipientId String
-  recipient   User                         @relation("StudentMessageRequestRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+  recipient   User                        @relation("StudentMessageRequestRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
   openingId   String
-  opening     CourseOpening                @relation(fields: [openingId], references: [id], onDelete: Cascade)
+  opening     CourseOpening               @relation(fields: [openingId], references: [id], onDelete: Cascade)
 
   @@unique([openingId, requesterId, recipientId])
   @@index([recipientId, status])
@@ -1417,6 +1418,7 @@ model Payment {
   couponId       String?
   coupon         Coupon?           @relation(fields: [couponId], references: [id], onDelete: SetNull)
   redemption     CouponRedemption?
+  receipt        PaymentReceipt?
   refundRequest  RefundRequest?
   receiptFileUrl String?
   reviewedAt     DateTime?
@@ -1442,6 +1444,31 @@ model Payment {
   @@index([status])
   @@index([gatewayId])
   @@index([couponId])
+}
+
+model PaymentReceipt {
+  id              String   @id @default(uuid())
+  receiptNumber   String   @unique
+  paymentId       String   @unique
+  payment         Payment  @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  studentId       String
+  student         User     @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  studentEmail    String
+  courseTitleAr   String
+  courseTitleEn   String
+  openingNameAr   String?
+  openingNameEn   String?
+  amount          Decimal  @db.Decimal(10, 2)
+  currency        String
+  paymentMethod   String?
+  paymentProvider String
+  paidAt          DateTime
+  storageKey      String
+  deliveredAt     DateTime
+  createdAt       DateTime @default(now())
+
+  @@index([studentId, paidAt])
+  @@index([paidAt])
 }
 
 model FinanceExpense {
@@ -1652,19 +1679,19 @@ model LessonNote {
 }
 
 model Quiz {
-  id            String   @id @default(uuid())
-  titleAr       String
-  titleEn       String
-  descriptionAr String?
-  descriptionEn String?
-  passScore     Int      @default(60)
-  maxAttempts   Int?     @default(1)
-  gateNextLessons Boolean @default(false)
-  isPublished   Boolean  @default(true)
-  isFinal       Boolean  @default(false)
-  orderIndex    Int      @default(0)
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  id              String   @id @default(uuid())
+  titleAr         String
+  titleEn         String
+  descriptionAr   String?
+  descriptionEn   String?
+  passScore       Int      @default(60)
+  maxAttempts     Int?     @default(1)
+  gateNextLessons Boolean  @default(false)
+  isPublished     Boolean  @default(true)
+  isFinal         Boolean  @default(false)
+  orderIndex      Int      @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
 
   courseId  String
   course    Course         @relation(fields: [courseId], references: [id], onDelete: Cascade)
@@ -1673,8 +1700,8 @@ model Quiz {
   moduleId  String?
   module    Module?        @relation(fields: [moduleId], references: [id], onDelete: Cascade)
 
-  questions QuizQuestion[]
-  attempts  QuizAttempt[]
+  questions     QuizQuestion[]
+  attempts      QuizAttempt[]
   attemptGrants QuizAttemptGrant[]
 
   @@index([courseId])
@@ -1894,16 +1921,16 @@ model CourseEvaluationForm {
 }
 
 model CourseEvaluationQuestion {
-  id          String                       @id @default(uuid())
-  promptAr    String
-  promptEn    String
-  type        CourseEvaluationQuestionType
-  metric      CourseEvaluationMetric       @default(GENERAL)
-  isRequired  Boolean                      @default(true)
-  orderIndex  Int                          @default(0)
-  options     Json?
-  createdAt   DateTime                     @default(now())
-  updatedAt   DateTime                     @updatedAt
+  id         String                       @id @default(uuid())
+  promptAr   String
+  promptEn   String
+  type       CourseEvaluationQuestionType
+  metric     CourseEvaluationMetric       @default(GENERAL)
+  isRequired Boolean                      @default(true)
+  orderIndex Int                          @default(0)
+  options    Json?
+  createdAt  DateTime                     @default(now())
+  updatedAt  DateTime                     @updatedAt
 
   formId String
   form   CourseEvaluationForm @relation(fields: [formId], references: [id], onDelete: Cascade)

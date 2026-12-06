@@ -2,15 +2,16 @@ import {
     DeleteObjectCommand,
     GetObjectCommand,
     HeadObjectCommand,
+    PutObjectCommand,
     S3Client,
 } from '@aws-sdk/client-s3';
 import { Upload } from '@aws-sdk/lib-storage';
 import { BadRequestException } from '@nestjs/common';
 import { Request } from 'express';
 import { mkdirSync } from 'fs';
-import { unlink } from 'fs/promises';
+import { mkdir, unlink, writeFile } from 'fs/promises';
 import { diskStorage, StorageEngine } from 'multer';
-import { join, resolve, sep } from 'path';
+import { dirname, join, resolve, sep } from 'path';
 import { Transform } from 'stream';
 
 type UploadDestination = (req: Request, file: Express.Multer.File) => string;
@@ -192,6 +193,36 @@ export async function removeStoredUpload(path: string): Promise<void> {
     } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
     }
+}
+
+export async function storePrivateBuffer(
+    directory: string,
+    filename: string,
+    buffer: Buffer,
+    contentType: string,
+): Promise<string> {
+    const key = objectKey(`${directory}/${filename}`);
+    if (!key.startsWith('uploads/private/')) {
+        throw new BadRequestException('Private files must be stored under uploads/private');
+    }
+
+    if (isObjectStorageEnabled()) {
+        await getClient().send(new PutObjectCommand({
+            Bucket: getBucket(),
+            Key: key,
+            Body: buffer,
+            ContentType: contentType,
+            CacheControl: 'private, no-store',
+        }));
+        return `/${key}`;
+    }
+
+    const root = resolve(join(process.cwd(), 'uploads'));
+    const filePath = resolve(join(process.cwd(), key));
+    if (!filePath.startsWith(root + sep)) throw new BadRequestException('Invalid private upload path');
+    await mkdir(dirname(filePath), { recursive: true, mode: 0o700 });
+    await writeFile(filePath, buffer, { flag: 'wx', mode: 0o600 });
+    return `/${key}`;
 }
 
 export function uploadUrl(file: StoredMulterFile): string {

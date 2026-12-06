@@ -48,6 +48,8 @@ ENV DATABASE_URL="postgresql://user:pass@localhost:5432/db"
 
 COPY package*.json ./
 COPY prisma ./prisma/
+COPY src/receipts/assets/NotoSansArabic.ttf ./receipt-assets/NotoSansArabic.ttf
+COPY src/receipts/assets/OFL.txt ./receipt-assets/OFL.txt
 
 # Install ONLY production dependencies
 RUN npm ci --only=production

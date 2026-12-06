@@ -6,7 +6,7 @@ import { useI18n } from '@/lib/i18n-context';
 import { useEffect, useState } from 'react';
 import Image from 'next/image';
 import toast from 'react-hot-toast';
-import { Check, X, FileImage, ExternalLink, RefreshCw, ShieldCheck, Wallet, CreditCard, Save, Tag, RotateCcw, UserRound, CalendarDays } from 'lucide-react';
+import { Check, X, FileImage, ExternalLink, RefreshCw, ShieldCheck, Wallet, CreditCard, Save, Tag, RotateCcw, UserRound, CalendarDays, FileText, Download } from 'lucide-react';
 import { PageHeader, Badge, EmptyState, BtnSoft, BtnPrimary, type Tone } from '../components';
 import { formatPrice } from '@/lib/format';
 
@@ -59,6 +59,23 @@ interface Payment {
     } | null;
 }
 
+interface PaymentReceipt {
+    id: string;
+    receiptNumber: string;
+    paymentId: string;
+    studentEmail: string;
+    student: { id: string; email: string };
+    courseTitleAr: string;
+    courseTitleEn: string;
+    amount: number | string;
+    currency: string;
+    paymentMethod?: string | null;
+    paymentProvider: string;
+    paidAt: string;
+    deliveredAt: string;
+    createdAt: string;
+}
+
 interface RefundRequest {
     id: string;
     status: string;
@@ -104,8 +121,9 @@ type Filter = 'ALL' | 'PENDING' | 'APPROVED' | 'REJECTED' | 'RESERVED';
 
 export default function AdminFinancePage() {
     const { data: enrollments, loading, error, refetch } = useFetchData<Enrollment[]>('/enrollments/all');
-    const [activeTab, setActiveTab] = useState<'enrollments' | 'reservations' | 'payments' | 'refunds'>('enrollments');
+    const [activeTab, setActiveTab] = useState<'enrollments' | 'reservations' | 'payments' | 'receipts' | 'refunds'>('enrollments');
     const { data: payments, loading: paymentsLoading, error: paymentsError } = useFetchData<Payment[]>(activeTab === 'payments' ? '/payments' : null);
+    const { data: paymentReceipts, loading: paymentReceiptsLoading, error: paymentReceiptsError } = useFetchData<PaymentReceipt[]>(activeTab === 'receipts' ? '/api/admin/finance/receipts' : null);
     const { data: refunds, loading: refundsLoading, error: refundsError, refetch: refetchRefunds } = useFetchData<RefundRequest[]>(activeTab === 'refunds' ? '/refunds' : null);
     const { t, pick, locale } = useI18n();
     const [statusFilter, setStatusFilter] = useState<Filter>('PENDING');
@@ -124,6 +142,19 @@ export default function AdminFinancePage() {
     const [refundReceiptUrl, setRefundReceiptUrl] = useState<string | null>(null);
     const [refundReceiptLoading, setRefundReceiptLoading] = useState(false);
     const [refundReceiptError, setRefundReceiptError] = useState<string | null>(null);
+    const [downloadingPaymentReceiptId, setDownloadingPaymentReceiptId] = useState<string | null>(null);
+
+    const downloadPaymentReceipt = async (receipt: PaymentReceipt) => {
+        setDownloadingPaymentReceiptId(receipt.id);
+        try {
+            await downloadProtectedFile(`/receipts/${encodeURIComponent(receipt.id)}/pdf`);
+            toast.success(t('finance.receipt_downloaded'));
+        } catch (error) {
+            toast.error(getErrorMessage(error) || t('finance.receipt_download_failed'));
+        } finally {
+            setDownloadingPaymentReceiptId(null);
+        }
+    };
 
     useEffect(() => {
         if (activeTab !== 'enrollments' && activeTab !== 'reservations') return;
@@ -314,6 +345,15 @@ export default function AdminFinancePage() {
                         }`}
                 >
                     <Wallet size={16} /> {t('finance.tab_payments')}
+                </button>
+                <button
+                    onClick={() => setActiveTab('receipts')}
+                    className={`inline-flex shrink-0 whitespace-nowrap items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-black transition-all duration-200 ${activeTab === 'receipts'
+                        ? 'bg-gradient-to-br from-brand-navy to-brand-navy-dark text-white shadow-lg shadow-black/25 border border-white/10'
+                        : 'text-gray-500 dark:text-gray-400 hover:text-gray-600 dark:hover:text-gray-300'
+                        }`}
+                >
+                    <FileText size={16} /> {t('finance.tab_receipts')}
                 </button>
                 <button
                     onClick={() => setActiveTab('reservations')}
@@ -637,6 +677,71 @@ export default function AdminFinancePage() {
                                     {(payments || []).length === 0 && (
                                         <EmptyState icon={Wallet} title={t('payments.empty_history')} color="blue" />
                                     )}
+                                </tbody>
+                            </table>
+                        </div>
+                    )}
+                </>
+            )}
+
+            {activeTab === 'receipts' && (
+                <>
+                    <div className="rounded-2xl border border-sky-200 bg-sky-50 p-4 text-sm leading-6 text-sky-950 dark:border-sky-400/15 dark:bg-sky-400/5 dark:text-sky-100">
+                        {t('finance.receipts_description')}
+                    </div>
+                    {paymentReceiptsError && (
+                        <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-red-600 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-400">
+                            {paymentReceiptsError}
+                        </div>
+                    )}
+                    {paymentReceiptsLoading ? (
+                        <div className="flex h-40 items-center justify-center font-bold text-gray-500 dark:text-gray-400">{t('finance.loading')}</div>
+                    ) : (paymentReceipts || []).length === 0 ? (
+                        <EmptyState icon={FileText} title={t('finance.receipts_empty')} color="blue" />
+                    ) : (
+                        <div className="admin-table-wrap animate-fade-in-up">
+                            <table className="admin-table text-left">
+                                <thead>
+                                    <tr>
+                                        <th>{t('finance.receipt_number')}</th>
+                                        <th>{t('finance.col_student')}</th>
+                                        <th>{t('finance.col_course')}</th>
+                                        <th>{t('finance.col_amount')}</th>
+                                        <th>{t('finance.col_method')}</th>
+                                        <th>{t('finance.receipt_paid_at')}</th>
+                                        <th>{t('finance.receipt_delivered_at')}</th>
+                                        <th>{t('finance.col_actions')}</th>
+                                    </tr>
+                                </thead>
+                                <tbody className="divide-y divide-gray-200 dark:divide-white/5">
+                                    {paymentReceipts!.map((receipt) => (
+                                        <tr key={receipt.id} className="hover:bg-gray-100 dark:hover:bg-white/5">
+                                            <td className="p-4 font-mono text-xs font-bold text-brand-navy dark:text-gray-200">{receipt.receiptNumber}</td>
+                                            <td className="p-4 font-bold text-brand-navy dark:text-gray-200">{receipt.studentEmail || receipt.student?.email || '—'}</td>
+                                            <td className="p-4 font-bold text-brand-navy dark:text-white">
+                                                {locale === 'ar' ? receipt.courseTitleAr : receipt.courseTitleEn}
+                                            </td>
+                                            <td className="p-4 font-black text-brand-gold-dark dark:text-brand-gold-light">
+                                                {formatPrice(receipt.amount, { currency: receipt.currency, locale })}
+                                            </td>
+                                            <td className="p-4 text-sm text-gray-600 dark:text-gray-300">
+                                                {receipt.paymentMethod || receipt.paymentProvider}
+                                            </td>
+                                            <td className="p-4 text-sm text-gray-500 dark:text-gray-400">{new Date(receipt.paidAt).toLocaleString(locale)}</td>
+                                            <td className="p-4 text-sm text-gray-500 dark:text-gray-400">{new Date(receipt.deliveredAt).toLocaleString(locale)}</td>
+                                            <td className="p-4">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => void downloadPaymentReceipt(receipt)}
+                                                    disabled={downloadingPaymentReceiptId === receipt.id}
+                                                    className="inline-flex items-center gap-2 rounded-lg border border-gray-200 px-3 py-2 text-xs font-bold text-brand-navy hover:border-brand-gold disabled:opacity-50 dark:border-white/10 dark:text-white"
+                                                >
+                                                    <Download size={14} />
+                                                    {t('finance.download_receipt')}
+                                                </button>
+                                            </td>
+                                        </tr>
+                                    ))}
                                 </tbody>
                             </table>
                         </div>

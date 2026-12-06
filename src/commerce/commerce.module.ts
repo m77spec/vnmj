@@ -9,9 +9,10 @@ import { ReferralsController } from './referrals.controller';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { ChatModule } from '../chat/chat.module';
 import { FinanceModule } from '../finance/finance.module';
+import { PaymentReceiptsModule } from '../receipts/payment-receipts.module';
 
 @Module({
-  imports: [NotificationsModule, ChatModule, FinanceModule],
+  imports: [NotificationsModule, ChatModule, FinanceModule, PaymentReceiptsModule],
   controllers: [CommerceController, WishlistController, ReferralsController],
   providers: [PaymentsService, CurrenciesService, WishlistService, ReferralsService],
   exports: [PaymentsService, CurrenciesService, ReferralsService],

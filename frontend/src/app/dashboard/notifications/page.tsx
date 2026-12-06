@@ -101,6 +101,7 @@ export default function NotificationsPage() {
         locale === 'ar' ? (n.bodyAr || n.bodyEn || '') : (n.bodyEn || n.bodyAr || '');
     const actionHref = (n: NotificationItem) => {
         const openingId = typeof n.data?.openingId === 'string' ? n.data.openingId : null;
+        if (n.type === 'payment.receipt-issued') return '/dashboard/payments';
         if (n.type === 'task.deadline-reminder' && openingId) {
             return `/dashboard/tasks?openingId=${encodeURIComponent(openingId)}`;
         }

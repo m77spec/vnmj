@@ -10,6 +10,7 @@ import { claimSeat, releaseSeat, assertOpeningEligible, CapacityConflictExceptio
 import { Prisma } from '@prisma/client';
 import Stripe from 'stripe';
 import { getFrontendUrl } from '../common/frontend-url';
+import { PaymentReceiptsService } from '../receipts/payment-receipts.service';
 
 @Injectable()
 export class PaymentsService {
@@ -22,6 +23,7 @@ export class PaymentsService {
     private audit: AuditService,
     private chatService: ChatService,
     private finance: FinanceService,
+    private receipts: PaymentReceiptsService,
   ) {
     const key = process.env.STRIPE_SECRET_KEY;
     if (key) {
@@ -199,6 +201,11 @@ export class PaymentsService {
               console.error('[Stripe Webhook] Batch chat sync failed:', (chatErr as Error).message);
             }
             await this.audit.logAction(`Stripe payment ${paymentId} confirmed (intent ${intent.id})`, undefined, payment.studentId).catch(() => {});
+            try {
+              await this.receipts.issueForPayment(paymentId);
+            } catch (receiptError) {
+              console.error(`[Stripe Webhook] Could not issue receipt for paid payment ${paymentId}:`, (receiptError as Error).message);
+            }
           } catch (err) {
             // The seat claim inside the transaction rolled everything back;
             // the student paid but there is no seat. Auto-refund + notify so we

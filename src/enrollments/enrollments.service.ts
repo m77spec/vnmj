@@ -8,6 +8,7 @@ import { FinanceService } from '../finance/finance.service';
 import { removePrivateUpload, resolvePrivateUpload } from '../common/private-uploads';
 import { claimSeat, releaseSeat, assertOpeningEligible, CapacityConflictException } from '../common/opening-seats';
 import { Classroom, ClassroomBatch, ClassroomSessionRow, resolveClassroom } from '../common/classroom';
+import { PaymentReceiptsService } from '../receipts/payment-receipts.service';
 
 /**
  * One roster row shape, shared by the per-course and per-opening views. Both
@@ -59,6 +60,7 @@ export class EnrollmentsService {
         private notifications: NotificationsService,
         private chatService: ChatService,
         private finance: FinanceService,
+        private receipts: PaymentReceiptsService,
     ) { }
 
     private async resolveOpening(courseId: string, openingId?: string) {
@@ -719,6 +721,17 @@ export class EnrollmentsService {
                 paymentId: pendingPayment?.id || '',
             },
         });
+
+        if (status === EnrollmentStatus.APPROVED && pendingPayment) {
+            try {
+                await this.receipts.issueForPayment(pendingPayment.id);
+            } catch (receiptError) {
+                console.error(
+                    `[Enrollment Review] Could not issue receipt for paid payment ${pendingPayment.id}:`,
+                    (receiptError as Error).message,
+                );
+            }
+        }
 
         const courseTitle = enrollment.course.titleEn;
         await this.notifications.notify({

@@ -7,7 +7,7 @@ import { formatPrice } from '@/lib/format';
 import { api, getErrorMessage, downloadProtectedFile } from '@/lib/api';
 import toast from 'react-hot-toast';
 import { useState } from 'react';
-import { Wallet, CheckCircle, Clock, XCircle, AlertTriangle, X, CalendarCheck, Eye } from 'lucide-react';
+import { Wallet, CheckCircle, Clock, XCircle, AlertTriangle, X, CalendarCheck, Eye, Download, FileText } from 'lucide-react';
 import Link from 'next/link';
 import PaymentMethods, { type PaymentGateway } from '@/components/payment/PaymentMethods';
 import ReceiptDropzone from '@/components/payment/ReceiptDropzone';
@@ -54,9 +54,24 @@ interface PayableEnrollment {
     defaultOpeningId: string;
 }
 
+interface PaymentReceipt {
+    id: string;
+    receiptNumber: string;
+    courseTitleAr: string;
+    courseTitleEn: string;
+    openingNameAr?: string | null;
+    openingNameEn?: string | null;
+    amount: string | number;
+    currency: string;
+    paymentMethod?: string | null;
+    paidAt: string;
+    deliveredAt: string;
+}
+
 export default function PaymentsPage() {
     const { t, pick, locale } = useI18n();
     const { data: enrollments, loading, error, refetch } = useFetchData<Enrollment[]>('/enrollments/my');
+    const { data: receipts, loading: receiptsLoading, error: receiptsError } = useFetchData<PaymentReceipt[]>('/receipts/my');
     const { data: courses } = useFetchData<Course[]>('/courses');
     const { data: gateways, loading: gatewaysLoading } = useFetchData<PaymentGateway[]>('/payment-gateways');
 
@@ -66,6 +81,7 @@ export default function PaymentsPage() {
     const [gatewayId, setGatewayId] = useState<string | null>(null);
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [downloadingId, setDownloadingId] = useState<string | null>(null);
+    const [downloadingPaymentReceiptId, setDownloadingPaymentReceiptId] = useState<string | null>(null);
     const [couponCode, setCouponCode] = useState('');
     const [coupon, setCoupon] = useState<{ name: string; amountOff: number; finalAmount: number } | null>(null);
     const [couponChecking, setCouponChecking] = useState(false);
@@ -107,6 +123,18 @@ export default function PaymentsPage() {
             toast.error(getErrorMessage(err) || t('payments.receipt_download_failed'));
         } finally {
             setDownloadingId(null);
+        }
+    };
+
+    const handleDownloadPaymentReceipt = async (receipt: PaymentReceipt) => {
+        setDownloadingPaymentReceiptId(receipt.id);
+        try {
+            await downloadProtectedFile(`/receipts/${encodeURIComponent(receipt.id)}/pdf`);
+            toast.success(t('paymentReceipts.downloaded'));
+        } catch (err) {
+            toast.error(getErrorMessage(err) || t('paymentReceipts.download_failed'));
+        } finally {
+            setDownloadingPaymentReceiptId(null);
         }
     };
 
@@ -292,6 +320,57 @@ export default function PaymentsPage() {
                                         )}
                                     </div>
                                 </div>
+                            ))}
+                        </div>
+                    )}
+                </section>
+
+                <section>
+                    <h3 className="mb-4 flex items-center gap-2 text-xl font-black text-brand-navy dark:text-white">
+                        <FileText size={21} className="text-brand-gold-dark dark:text-brand-gold-light" />
+                        {t('paymentReceipts.heading')}
+                    </h3>
+                    {receiptsError && (
+                        <div role="alert" className="mb-4 rounded-xl border border-red-200 bg-red-50 p-4 text-red-600 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-400">
+                            {receiptsError}
+                        </div>
+                    )}
+                    {receiptsLoading ? (
+                        <div className="flex h-28 items-center justify-center font-bold text-gray-500 dark:text-gray-400">
+                            {t('paymentReceipts.loading')}
+                        </div>
+                    ) : (receipts || []).length === 0 ? (
+                        <div className="rounded-2xl border border-dashed border-gray-300 p-6 text-center text-sm text-gray-500 dark:border-white/10 dark:text-gray-400">
+                            {t('paymentReceipts.empty')}
+                        </div>
+                    ) : (
+                        <div className="space-y-3">
+                            {receipts!.map((receipt) => (
+                                <article key={receipt.id} className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-gray-200 bg-white p-4 dark:border-white/10 dark:bg-brand-navy">
+                                    <div className="min-w-0">
+                                        <h4 className="truncate font-black text-brand-navy dark:text-white">
+                                            {locale === 'ar' ? receipt.courseTitleAr : receipt.courseTitleEn}
+                                        </h4>
+                                        <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                                            {receipt.receiptNumber} · {new Date(receipt.paidAt).toLocaleString(locale)}
+                                        </p>
+                                        <p className="mt-1 text-sm font-bold text-brand-gold-dark dark:text-brand-gold-light">
+                                            {formatPrice(receipt.amount, { currency: receipt.currency, locale })}
+                                            {receipt.paymentMethod ? ` · ${receipt.paymentMethod}` : ''}
+                                        </p>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={() => void handleDownloadPaymentReceipt(receipt)}
+                                        disabled={downloadingPaymentReceiptId === receipt.id}
+                                        className="inline-flex items-center gap-2 rounded-xl border border-gray-200 px-4 py-2.5 text-sm font-bold text-brand-navy transition hover:border-brand-gold hover:text-brand-gold-dark disabled:opacity-60 dark:border-white/10 dark:text-white"
+                                    >
+                                        {downloadingPaymentReceiptId === receipt.id
+                                            ? <Clock size={16} className="animate-spin" />
+                                            : <Download size={16} />}
+                                        {t('paymentReceipts.download')}
+                                    </button>
+                                </article>
                             ))}
                         </div>
                     )}

@@ -177,6 +177,14 @@
         "coupon_total": "Total after discount",
         "coupon_remove": "Remove"
     },
+    "paymentReceipts": {
+        "heading": "Course payment receipts",
+        "loading": "Loading payment receipts...",
+        "empty": "Payment receipts will appear here after payment is confirmed.",
+        "download": "Download PDF",
+        "downloaded": "Payment receipt downloaded.",
+        "download_failed": "Could not download the payment receipt."
+    },
     "profile": {
         "loading": "Loading your profile...",
         "edit_profile": "Edit Profile",
@@ -1059,6 +1067,15 @@
         "col_reservation_date": "Reservation date",
         "no_reservations": "There are no seat reservations right now.",
         "tab_payments": "Payments Ledger",
+        "tab_receipts": "Payment Receipts",
+        "receipts_description": "Issued receipt ledger. Receipts are generated after payment approval or confirmation and include the recipient, course, amount, payment method, and in-platform delivery time.",
+        "receipts_empty": "No payment receipts have been issued yet.",
+        "receipt_number": "Receipt number",
+        "receipt_paid_at": "Paid at",
+        "receipt_delivered_at": "Delivered in platform",
+        "download_receipt": "Download PDF",
+        "receipt_downloaded": "Payment receipt downloaded.",
+        "receipt_download_failed": "Could not download the payment receipt.",
         "tab_refunds": "Refund Requests",
         "recent_records": "Recent records",
         "auto_refresh": "Records refresh every 30 seconds and when you return to this page.",
