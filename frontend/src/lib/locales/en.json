@@ -5,6 +5,7 @@
         "email": "Email",
         "password": "Password",
         "continue_with_google": "Continue with Google",
+        "manual_registration_unavailable": "Manual registration is currently unavailable. Please create your account with Google using the button below.",
         "google_signin_failed": "Google sign-in could not be completed. Please try again or use your email and password.",
         "welcome_back": "Welcome Back",
         "dont_have_account": "Don't have an account?",

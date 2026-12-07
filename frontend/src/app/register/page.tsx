@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { api, getErrorMessage, isRegistrationEmailFailure } from '@/lib/api';
 import toast from 'react-hot-toast';
 import Link from 'next/link';
-import { Mail, Lock, User, Phone, LogIn, GraduationCap, UserCog, Layers, Users, Cake, School, Home } from 'lucide-react';
+import { Mail, Lock, User, Phone, LogIn, GraduationCap, UserCog, Layers, Users, Cake, School, Home, Info } from 'lucide-react';
 
 import { useI18n } from '@/lib/i18n-context';
 import { useTheme } from '@/lib/theme-context';
@@ -131,6 +131,17 @@ function RegisterForm() {
                 </div>
 
                 <div className="p-8">
+                    <div
+                        role="note"
+                        className={`mb-5 flex items-start gap-3 rounded-xl border p-4 text-sm font-semibold leading-relaxed ${
+                            dark
+                                ? 'border-amber-400/30 bg-amber-400/10 text-amber-100'
+                                : 'border-amber-300 bg-amber-50 text-amber-900'
+                        }`}
+                    >
+                        <Info size={19} className="mt-0.5 shrink-0" aria-hidden="true" />
+                        <p>{t('auth.manual_registration_unavailable')}</p>
+                    </div>
                     <form onSubmit={handleSubmit} className="space-y-4">
                         <div>
                             <label className={labelCls}>{t('auth.fullName')}</label>
