@@ -77,10 +77,14 @@ export class LessonsService {
       include: {
         outcomes: { orderBy: { createdAt: 'asc' } },
         openingContents: openingId ? { where: { openingId } } : false,
+        scormPackages: openingId ? {
+          where: { openingId },
+          select: { id: true, title: true },
+        } : false,
       },
     });
     const lessons = modules.flatMap((module) => {
-      const { openingContents, ...base } = module;
+      const { openingContents, scormPackages, ...base } = module;
       const override = openingContents?.[0];
       if (override?.isHidden) return [];
       const content = override?.content && typeof override.content === 'object' && !Array.isArray(override.content)
@@ -90,6 +94,7 @@ export class LessonsService {
         ...base,
         ...content,
         outcomes: content.outcomes ?? base.outcomes,
+        scormPackage: scormPackages?.[0] ?? null,
       }];
     });
     return deduplicateCourseModules(lessons);
@@ -357,6 +362,16 @@ export class LessonsService {
       select: { moduleId: true, completedAt: true },
     });
     const completedMap = new Map(progress.map((p) => [p.moduleId, p.completedAt]));
+    const hasScormPackages = modules.some((module) => module.scormPackage?.id);
+    const scormAttempts = canViewAssets && effectiveEnrollment.openingId && hasScormPackages ? await this.prisma.scormAttempt.findMany({
+      where: {
+        enrollmentId: enrollment.id,
+        lessonStatus: { in: ['completed', 'passed'] },
+        scormPackage: { openingId: effectiveEnrollment.openingId },
+      },
+      select: { scormPackage: { select: { moduleId: true } } },
+    }) : [];
+    const scormCompletedModules = new Set(scormAttempts.map((attempt) => attempt.scormPackage.moduleId));
     const requirements = await this.moduleRequirements(courseId, effectiveEnrollment);
 
     const list = modules.map((m: any) => {
@@ -369,6 +384,7 @@ export class LessonsService {
         descriptionAr: m.descriptionAr,
         descriptionEn: m.descriptionEn,
         videoUrl: canViewAssets && !locked ? m.videoUrl : null,
+        scormPackage: canViewAssets && !locked ? m.scormPackage : null,
         orderIndex: m.orderIndex,
         isFree: m.isFree,
         durationMinutes: m.durationMinutes,
@@ -377,6 +393,7 @@ export class LessonsService {
         chapterId: m.chapterId,
         outcomes: m.outcomes,
         completed: completedMap.has(m.id),
+        scormCompleted: scormCompletedModules.has(m.id),
         completedAt: completedMap.get(m.id) ?? null,
         // Surfaced so the player can explain the block instead of showing a
         // dead button, and so a client cannot pretend the gate does not exist.
@@ -514,7 +531,16 @@ export class LessonsService {
       throw new ForbiddenException('Not your enrollment');
     }
 
-    const module = await this.prisma.module.findUnique({ where: { id: moduleId } });
+    const openingId = await this.resolveEnrollmentOpeningId(enrollment);
+    const module = await this.prisma.module.findUnique({
+      where: { id: moduleId },
+      include: {
+        scormPackages: openingId ? {
+          where: { openingId },
+          select: { id: true },
+        } : false,
+      },
+    });
     if (!module || module.courseId !== enrollment.courseId || (module.openingId && module.openingId !== enrollment.openingId)) {
       throw new NotFoundException('Module not found in this course');
     }
@@ -536,6 +562,16 @@ export class LessonsService {
         pendingTasks: owed.pendingTasks,
         failedQuizzes: owed.failedQuizzes,
       });
+    }
+    const scormPackage = module.scormPackages?.[0];
+    if (scormPackage) {
+      const attempt = await this.prisma.scormAttempt.findUnique({
+        where: { enrollmentId_scormPackageId: { enrollmentId, scormPackageId: scormPackage.id } },
+        select: { lessonStatus: true },
+      });
+      if (!attempt || !['completed', 'passed'].includes(attempt.lessonStatus)) {
+        throw new ConflictException('Complete the SCORM lesson before marking this module complete.');
+      }
     }
 
     const before = await this.courseProgress(enrollment.courseId, studentId);

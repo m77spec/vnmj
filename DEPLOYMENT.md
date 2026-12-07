@@ -76,6 +76,17 @@ media, chat attachments, assignments, receipts, and CVs remain available across
 the two API origins. Private receipts and CVs are still served only by their
 authenticated download routes; R2 itself is not exposed as a public bucket.
 
+SCORM 1.2 course packages use this same shared R2 bucket and remain private.
+Both APIs must have the same `R2_ENDPOINT`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`,
+and `R2_SECRET_ACCESS_KEY`. Instructors upload a ZIP containing
+`imsmanifest.xml` from the batch lesson editor; uploads are checked for a
+SCORM 1.2 SCO, unsafe paths, and archive expansion limits. Students need an
+approved enrollment in that batch. The API serves each package file through a
+short-lived launch session and stores SCORM runtime state in PostgreSQL.
+Deploy the SCORM Prisma migration to the shared database before enabling the
+new API version. Do not expose the R2 bucket or the `uploads/private/scorm`
+prefix publicly.
+
 The frontend build commands copy `.next/static` and `public` into the standalone
 server output so the production server can serve its JavaScript, CSS, and public
 assets after deployment. The start command binds the server to `0.0.0.0` so

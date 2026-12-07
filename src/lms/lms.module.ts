@@ -8,11 +8,12 @@ import { ReviewsController } from './reviews.controller';
 import { GamificationModule } from '../gamification/gamification.module';
 import { CourseEvaluationsController } from './course-evaluations.controller';
 import { CourseEvaluationsService } from './course-evaluations.service';
+import { ScormService } from './scorm.service';
 
 @Module({
     imports: [GamificationModule],
     controllers: [LessonsController, QuizzesController, ReviewsController, CourseEvaluationsController],
-    providers: [LessonsService, QuizzesService, ReviewsService, CourseEvaluationsService],
+    providers: [LessonsService, ScormService, QuizzesService, ReviewsService, CourseEvaluationsService],
     exports: [LessonsService, QuizzesService, ReviewsService],
 })
 export class LmsModule { }

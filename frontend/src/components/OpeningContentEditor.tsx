@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { api, getErrorMessage } from '@/lib/api';
 import { useI18n } from '@/lib/i18n-context';
-import { BookOpen, Loader, Plus, Save } from 'lucide-react';
+import { BookOpen, Loader, Plus, Save, UploadCloud } from 'lucide-react';
 
 interface Outcome {
     descriptionAr: string;
@@ -21,6 +21,7 @@ interface OpeningLesson {
     files?: unknown[] | null;
     links?: unknown[] | null;
     outcomes?: Outcome[] | null;
+    scormPackage?: { id: string; title: string; launchPath: string } | null;
 }
 
 interface LessonForm {
@@ -89,6 +90,7 @@ export default function OpeningContentEditor({ openingId }: { openingId: string 
     const [saving, setSaving] = useState(false);
     const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
     const [uploadingFile, setUploadingFile] = useState(false);
+    const [uploadingScorm, setUploadingScorm] = useState(false);
     const t = (ar: string, en: string) => isAr ? ar : en;
 
     useEffect(() => {
@@ -167,7 +169,11 @@ export default function OpeningContentEditor({ openingId }: { openingId: string 
                 setLessons((current) => [...current, saved]);
             } else if (selectedId) {
                 await api.patch(`/lms/openings/${openingId}/modules/${selectedId}`, payload);
-                saved = { id: selectedId, ...payload };
+                saved = {
+                    id: selectedId,
+                    ...payload,
+                    scormPackage: lessons.find((lesson) => lesson.id === selectedId)?.scormPackage ?? null,
+                };
                 setLessons((current) => current.map((lesson) => lesson.id === selectedId ? saved : lesson));
             } else {
                 return;
@@ -205,6 +211,32 @@ export default function OpeningContentEditor({ openingId }: { openingId: string 
             setMessage({ text: getErrorMessage(error) || t('تعذر رفع الملف.', 'Could not upload the file.'), error: true });
         } finally {
             setUploadingFile(false);
+        }
+    };
+
+    const uploadScormPackage = async (file: File | undefined) => {
+        if (!file || !selectedId) return;
+        const selectedLesson = lessons.find((lesson) => lesson.id === selectedId);
+        if (selectedLesson?.scormPackage && !window.confirm(t(
+            'استبدال الحزمة سيعيد تقدم الطلاب في هذا الدرس إلى البداية. هل تريد المتابعة؟',
+            'Replacing this package resets student progress for this lesson. Continue?',
+        ))) return;
+        const body = new FormData();
+        body.append('file', file);
+        setUploadingScorm(true);
+        setMessage(null);
+        try {
+            const response = await api.post(`/lms/openings/${openingId}/modules/${selectedId}/scorm`, body, {
+                headers: { 'Content-Type': 'multipart/form-data' },
+            });
+            setLessons((current) => current.map((lesson) => lesson.id === selectedId
+                ? { ...lesson, scormPackage: response.data }
+                : lesson));
+            setMessage({ text: t('تم رفع حزمة SCORM 1.2 بنجاح.', 'SCORM 1.2 package uploaded successfully.'), error: false });
+        } catch (error) {
+            setMessage({ text: getErrorMessage(error) || t('تعذر رفع حزمة SCORM.', 'Could not upload the SCORM package.'), error: true });
+        } finally {
+            setUploadingScorm(false);
         }
     };
 
@@ -323,6 +355,35 @@ export default function OpeningContentEditor({ openingId }: { openingId: string 
                                     <a className="truncate text-xs text-gray-500 underline sm:col-span-2" href={file.url} target="_blank" rel="noreferrer">{file.url}</a>
                                 </div>
                             ))}
+                        </div>
+                        <div className="space-y-2 rounded-xl border border-brand-gold/15 bg-brand-gold/[0.03] p-3">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div>
+                                    <p className="text-xs font-bold text-gray-200">{t('حزمة تعليم تفاعلي SCORM 1.2', 'SCORM 1.2 interactive package')}</p>
+                                    <p className="mt-1 text-[11px] text-gray-500">{t('ارفع ملف ZIP يحتوي على imsmanifest.xml. تعمل الحزمة للطلاب المسجلين في هذه الدفعة فقط.', 'Upload a ZIP containing imsmanifest.xml. The package is available only to enrolled students in this batch.')}</p>
+                                </div>
+                                <label className={`inline-flex items-center gap-2 rounded-lg border border-brand-gold/30 px-3 py-2 text-xs font-bold text-brand-gold-light ${selectedId && !creating ? 'cursor-pointer hover:bg-brand-gold/10' : 'cursor-not-allowed opacity-50'}`}>
+                                    {uploadingScorm ? <Loader size={14} className="animate-spin" /> : <UploadCloud size={14} />}
+                                    {uploadingScorm ? t('جارٍ فحص ورفع الحزمة...', 'Validating and uploading...') : t('رفع حزمة ZIP', 'Upload ZIP package')}
+                                    <input
+                                        type="file"
+                                        accept=".zip,application/zip"
+                                        className="sr-only"
+                                        disabled={!selectedId || creating || uploadingScorm || saving}
+                                        onChange={(event) => {
+                                            void uploadScormPackage(event.currentTarget.files?.[0]);
+                                            event.currentTarget.value = '';
+                                        }}
+                                    />
+                                </label>
+                            </div>
+                            {selectedId && lessons.find((lesson) => lesson.id === selectedId)?.scormPackage ? (
+                                <p className="rounded-lg border border-emerald-400/10 bg-emerald-500/5 px-3 py-2 text-xs text-emerald-300">
+                                    {t('الحزمة الحالية:', 'Current package:')} {lessons.find((lesson) => lesson.id === selectedId)?.scormPackage?.title}
+                                </p>
+                            ) : (
+                                <p className="text-[11px] text-gray-500">{t('احفظ الدرس أولاً قبل رفع الحزمة.', 'Save the lesson before uploading a package.')}</p>
+                            )}
                         </div>
                         <div className="flex justify-end border-t border-white/5 pt-4">
                             <button disabled={saving} className="inline-flex items-center gap-2 rounded-xl bg-brand-gold px-5 py-2.5 text-sm font-black text-black disabled:opacity-60">

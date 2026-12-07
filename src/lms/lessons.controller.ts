@@ -1,9 +1,11 @@
 import { randomUUID } from 'crypto';
 import { extname } from 'path';
-import { Controller, Get, Post, Patch, Put, Delete, Param, Query, Body, Request, UseGuards, BadRequestException, UseInterceptors, UploadedFile } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Put, Delete, Param, Query, Body, Request, Res, UseGuards, BadRequestException, UseInterceptors, UploadedFile } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
+import { memoryStorage } from 'multer';
 import { LessonsService } from './lessons.service';
+import { ScormService } from './scorm.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
@@ -22,7 +24,7 @@ function lessonFileName(originalName: string | undefined) {
 @ApiBearerAuth('JWT-auth')
 @Controller('lms')
 export class LessonsController {
-  constructor(private lessons: LessonsService) {}
+  constructor(private lessons: LessonsService, private scorm: ScormService) {}
 
   @ApiOperation({ summary: 'Public syllabus for a course (modules + outcomes + quizzes + live sessions)' })
   @Get('courses/:courseId/syllabus')
@@ -94,6 +96,74 @@ export class LessonsController {
       size: file.size,
       mimetype: file.mimetype || null,
     };
+  }
+
+  @ApiOperation({ summary: 'Upload a private SCORM 1.2 package for an opening lesson' })
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.INSTRUCTOR, Role.COURSE_MANAGER, Role.ADMIN)
+  @Post('openings/:openingId/modules/:moduleId/scorm')
+  @UseInterceptors(FileInterceptor('file', {
+    storage: memoryStorage(),
+    limits: { fileSize: 100 * 1024 * 1024, files: 1, fields: 2, fieldSize: 1024, parts: 4 },
+  }))
+  uploadScormPackage(
+    @Param('openingId') openingId: string,
+    @Param('moduleId') moduleId: string,
+    @UploadedFile() file: Express.Multer.File,
+    @Request() req: any,
+  ) {
+    if (!file) throw new BadRequestException('A SCORM ZIP file is required.');
+    return this.scorm.uploadPackage(openingId, moduleId, file, req.user.userId, req.user.role);
+  }
+
+  @ApiOperation({ summary: 'Start a SCORM 1.2 lesson for an approved student' })
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.STUDENT)
+  @Post('scorm/packages/:packageId/launch')
+  launchScormPackage(
+    @Param('packageId') packageId: string,
+    @Body('enrollmentId') enrollmentId: string,
+    @Request() req: any,
+  ) {
+    if (!enrollmentId) throw new BadRequestException('enrollmentId is required.');
+    return this.scorm.start(packageId, enrollmentId, req.user.userId);
+  }
+
+  @ApiOperation({ summary: 'Save SCORM 1.2 runtime state' })
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.STUDENT)
+  @Post('scorm/progress')
+  saveScormProgress(
+    @Body('token') token: string,
+    @Body() body: { cmiData?: unknown },
+    @Request() req: any,
+  ) {
+    if (!token || !body || !body.cmiData) throw new BadRequestException('SCORM token and runtime data are required.');
+    return this.scorm.saveProgress(token, req.user.userId, body);
+  }
+
+  @ApiOperation({ summary: 'Read one private file from a time-limited SCORM launch session' })
+  @Get('scorm/content/:token/*path')
+  async scormContent(
+    @Param('token') token: string,
+    @Param('path') requestedPath: string | string[],
+    @Res() response: any,
+  ) {
+    const path = Array.isArray(requestedPath) ? requestedPath.join('/') : requestedPath;
+    const content = await this.scorm.getContent(token, path);
+    response.removeHeader('X-Frame-Options');
+    response.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+    response.setHeader('X-Content-Type-Options', 'nosniff');
+    response.setHeader('Referrer-Policy', 'no-referrer');
+    response.setHeader('Cache-Control', 'private, no-store');
+    response.setHeader('Content-Type', content.contentType);
+    if (content.isHtml) {
+      response.setHeader(
+        'Content-Security-Policy',
+        "default-src 'self' data: blob: https:; script-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob: https:; style-src 'self' 'unsafe-inline' data: https:; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; font-src 'self' data: blob: https:; connect-src 'self' https:; frame-src 'self' data: blob: https:; object-src 'none'; base-uri 'self'; form-action 'self' https:",
+      );
+    }
+    response.send(content.buffer);
   }
 
   @ApiOperation({ summary: 'Mark a module complete' })

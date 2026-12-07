@@ -21,6 +21,7 @@ import StudentSessionList, { StudentLiveSession } from '@/components/StudentSess
 import StudentAttendanceHistory from '@/components/StudentAttendanceHistory';
 import CourseEvaluationForm, { type MyCourseEvaluation } from '@/components/CourseEvaluationForm';
 import StudentTasksPanel from '@/components/StudentTasksPanel';
+import ScormPlayer from '@/components/ScormPlayer';
 
 // ---------- Types ----------
 
@@ -49,6 +50,9 @@ interface CourseModule {
     files?: LessonFile[] | null;
     links?: LessonLink[] | null;
     outcomes?: Outcome[] | null;
+    scormPackage?: { id: string; title: string; launchPath: string } | null;
+    scormCompleted?: boolean;
+    canComplete?: boolean;
     chapterId?: string | null;
     locked?: boolean;
     lockedByQuiz?: { id: string; titleAr: string; titleEn: string } | null;
@@ -127,7 +131,7 @@ interface CourseData {
     modules?: CourseModule[] | null;
 }
 
-type LessonKind = 'video' | 'pdf' | 'task' | 'resource';
+type LessonKind = 'scorm' | 'video' | 'pdf' | 'task' | 'resource';
 type DeckTab = 'overview' | 'tasks' | 'notes' | 'sessions' | 'discussions' | 'quizzes' | 'final' | 'batch' | 'direct';
 
 interface Announcement {
@@ -168,6 +172,7 @@ function getVideoUrl(url?: string | null): { type: 'embed' | 'file'; src: string
 }
 
 function kindOf(module: CourseModule, tasks: LessonTask[]): LessonKind {
+    if (module.scormPackage?.id) return 'scorm';
     if (getVideoUrl(module.videoUrl)) return 'video';
     const pdf = (module.files || []).find(f => /\.pdf$/i.test(f.url));
     if (pdf) return 'pdf';
@@ -608,6 +613,7 @@ export default function CoursePlayer({ courseId }: Props) {
     const renderIcon = (m: CourseModule) => {
         const modTasks = tasks.filter(tk => tk.moduleId === m.id);
         const kind = kindOf(m, modTasks);
+        if (kind === 'scorm') return <BookMarked size={16} />;
         if (kind === 'video') return <PlayCircle size={16} />;
         if (kind === 'pdf') return <FileText size={16} />;
         if (kind === 'task') return <ClipboardList size={16} />;
@@ -741,18 +747,20 @@ export default function CoursePlayer({ courseId }: Props) {
                             )}
                         </div>
                     </div>
-                    <button
-                        onClick={flipComplete}
-                        disabled={progressing || !progress?.enrollmentId}
-                        className={`w-full flex items-center justify-center gap-2 px-5 py-4 rounded-2xl text-sm font-black transition-all duration-300 cursor-pointer disabled:opacity-40 ${
-                            done
-                                ? 'bg-gradient-to-r from-emerald-500 to-emerald-600 text-ink shadow-lg shadow-emerald-500/20 hover:shadow-emerald-500/40'
-                                : 'bg-gradient-to-r from-brand-gold to-brand-gold-dark text-black shadow-lg shadow-brand-gold/20 hover:shadow-brand-gold/40 hover:scale-[1.01]'
-                        }`}
-                    >
-                        {progressing ? <Loader size={16} className="animate-spin" /> : <CheckCircle size={16} />}
-                        {done ? t('player.undo_complete') : t('player.mark_complete')}
-                    </button>
+                    {(!selected.scormPackage || (!done && selected.scormCompleted && selected.canComplete)) && (
+                        <button
+                            onClick={flipComplete}
+                            disabled={progressing || !progress?.enrollmentId}
+                            className={`w-full flex items-center justify-center gap-2 px-5 py-4 rounded-2xl text-sm font-black transition-all duration-300 cursor-pointer disabled:opacity-40 ${
+                                done
+                                    ? 'bg-gradient-to-r from-emerald-500 to-emerald-600 text-ink shadow-lg shadow-emerald-500/20 hover:shadow-emerald-500/40'
+                                    : 'bg-gradient-to-r from-brand-gold to-brand-gold-dark text-black shadow-lg shadow-brand-gold/20 hover:shadow-brand-gold/40 hover:scale-[1.01]'
+                            }`}
+                        >
+                            {progressing ? <Loader size={16} className="animate-spin" /> : <CheckCircle size={16} />}
+                            {done ? t('player.undo_complete') : t('player.mark_complete')}
+                        </button>
+                    )}
                 </div>
 
                 <AnimatePresence mode="wait">
@@ -763,12 +771,21 @@ export default function CoursePlayer({ courseId }: Props) {
                         exit={{ opacity: 0, y: -8 }}
                         transition={{ duration: 0.25 }}
                     >
+                        {selectedKind === 'scorm' && selected.scormPackage && progress?.enrollmentId && (
+                            <ScormPlayer
+                                key={`${selected.id}-${selected.scormPackage.id}`}
+                                packageId={selected.scormPackage.id}
+                                enrollmentId={progress.enrollmentId}
+                                title={pick(selected, 'title') || selected.scormPackage.title}
+                                onComplete={refreshProgressAfterQuiz}
+                            />
+                        )}
                         {selectedKind === 'video' && vid && renderVideoPlayer(selected, vid)}
                         {/* On a live course the session card replaces the video
                             surface AND the materials stage: a lesson with no
                             uploaded file must not read as a broken one when the
                             meeting it belongs to is what the student needs. */}
-                        {isLive ? (
+                        {isLive && selectedKind !== 'scorm' ? (
                             <div className="rounded-2xl border border-line bg-surface-sunken p-8 text-center">
                                 <Radio size={40} className="mx-auto mb-3 text-red-600" />
                                 <p className="font-black text-ink mb-1">{t('liveSessions.heading')}</p>

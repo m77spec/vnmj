@@ -416,6 +416,7 @@ model CourseOpening {
   liveSessions           LiveSession[]
   chapters               Chapter[]
   modules                Module[]
+  scormPackages          ScormPackage[]
   quizzes                Quiz[]
   moduleContents         OpeningModuleContent[]
   instructorGrants       OpeningInstructorGrant[]
@@ -565,6 +566,7 @@ model Module {
   discussions      DiscussionPost[]
   learningSessions LearningSession[]
   openingContents  OpeningModuleContent[]
+  scormPackages    ScormPackage[]
 
   @@index([openingId])
 }
@@ -601,6 +603,61 @@ model OpeningModuleContent {
   @@index([openingId])
 }
 
+model ScormPackage {
+  id                 String   @id @default(uuid())
+  title              String
+  storagePrefix      String
+  launchPath         String
+  manifestIdentifier String?
+  files              String[]
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  openingId String
+  opening   CourseOpening @relation(fields: [openingId], references: [id], onDelete: Cascade)
+  moduleId  String
+  module    Module        @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+
+  attempts       ScormAttempt[]
+  launchSessions ScormLaunchSession[]
+
+  @@unique([openingId, moduleId])
+  @@index([moduleId])
+}
+
+model ScormAttempt {
+  id           String   @id @default(uuid())
+  cmiData      Json     @default("{}")
+  lessonStatus String   @default("not attempted")
+  scoreRaw     Float?
+  totalTime    String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  enrollmentId   String
+  enrollment     Enrollment   @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+  scormPackageId String
+  scormPackage   ScormPackage @relation(fields: [scormPackageId], references: [id], onDelete: Cascade)
+
+  @@unique([enrollmentId, scormPackageId])
+  @@index([scormPackageId])
+}
+
+model ScormLaunchSession {
+  id            String   @id @default(uuid())
+  tokenHash     String   @unique
+  expiresAt     DateTime
+  createdAt     DateTime @default(now())
+  totalTimeBase String   @default("0000:00:00.00")
+
+  enrollmentId   String
+  enrollment     Enrollment   @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+  scormPackageId String
+  scormPackage   ScormPackage @relation(fields: [scormPackageId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
+}
+
 model LearningOutcome {
   id            String   @id @default(uuid())
   descriptionAr String
@@ -635,16 +692,18 @@ model Enrollment {
   opening    CourseOpening? @relation(fields: [openingId], references: [id], onDelete: SetNull)
   reviewedBy User?          @relation("EnrollmentReviewedBy", fields: [reviewedById], references: [id], onDelete: SetNull)
 
-  grades            Grade[]
-  gradeOverrides    GradeOverride[]
-  submissions       TaskSubmission[]
-  payments          Payment[]
-  lessonProgress    LessonProgress[]
-  courseEvaluation  CourseEvaluation?
-  lessonNotes       LessonNote[]
-  quizAttempts      QuizAttempt[]
-  quizAttemptGrants QuizAttemptGrant[]
-  attendance        SessionAttendance[]
+  grades              Grade[]
+  gradeOverrides      GradeOverride[]
+  submissions         TaskSubmission[]
+  payments            Payment[]
+  lessonProgress      LessonProgress[]
+  courseEvaluation    CourseEvaluation?
+  lessonNotes         LessonNote[]
+  quizAttempts        QuizAttempt[]
+  quizAttemptGrants   QuizAttemptGrant[]
+  attendance          SessionAttendance[]
+  scormAttempts       ScormAttempt[]
+  scormLaunchSessions ScormLaunchSession[]
 
   // A student can only enroll in a specific course once (or have one active record)
   @@unique([studentId, courseId])
