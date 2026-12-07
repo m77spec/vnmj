@@ -62,7 +62,7 @@ function validateEnvVars() {
 
 async function bootstrap() {
     validateEnvVars();
-    const app = await NestFactory.create<NestExpressApplication>(AppModule);
+    const app = await NestFactory.create<NestExpressApplication>(AppModule, { bodyParser: false });
 
     // The hosting edge terminates TLS and forwards every request, so
     // without this `req.ip` is the proxy's address and every visitor on earth
