@@ -1,6 +1,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { Prisma } from '@prisma/client';
+import * as bcrypt from 'bcryptjs';
 import { UsersService } from '../src/users/users.service';
 
 /**
@@ -145,6 +146,43 @@ describe('the refusal survives the spelling Postgres actually uses', () => {
                 return true;
             },
         );
+    });
+
+    describe('self-service account deletion', () => {
+        const buildSelfDelete = (deleteUser: () => Promise<unknown>) => {
+            const hashedPassword = bcrypt.hashSync('correct-password', 4);
+            const calls: string[] = [];
+            const tx = {
+                refreshToken: { deleteMany: async () => { calls.push('refreshTokens'); } },
+                notification: { deleteMany: async () => { calls.push('notifications'); } },
+                message: { deleteMany: async () => { calls.push('messages'); } },
+                user: {
+                    delete: async () => { calls.push('delete'); return deleteUser(); },
+                    update: async () => { calls.push('anonymize'); return {}; },
+                },
+            };
+            const prisma = {
+                user: { findUnique: async () => ({ id: 'u1', passwordHash: hashedPassword }) },
+                $transaction: async (operation: (client: typeof tx) => Promise<unknown>) => operation(tx),
+            };
+            const audit = { logAction: async () => {} };
+            const userCache = { invalidate: async () => {} };
+            const service = new UsersService(prisma as never, audit as never, userCache as never);
+            return { service, calls };
+        };
+
+        test('an unrelated database failure does not partially clear account records', async () => {
+            const { service, calls } = buildSelfDelete(async () => { throw new Error('connection reset'); });
+            await assert.rejects(() => service.deleteMyAccount('u1', 'correct-password'), /connection reset/);
+            assert.deepEqual(calls, ['refreshTokens', 'notifications', 'messages', 'delete']);
+        });
+
+        test('a relational restriction anonymizes the account in the same transaction', async () => {
+            const { service, calls } = buildSelfDelete(async () => { throw P2003(); });
+            const result = await service.deleteMyAccount('u1', 'correct-password');
+            assert.deepEqual(result, { ok: true, deleted: false, anonymized: true });
+            assert.deepEqual(calls, ['refreshTokens', 'notifications', 'messages', 'delete', 'anonymize']);
+        });
     });
 
     test('the message names the table that is holding the row', async () => {

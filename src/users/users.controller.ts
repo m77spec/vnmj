@@ -9,7 +9,7 @@ import { Roles } from '../auth/decorators/roles.decorator';
 import { RequirePermissions } from '../auth/decorators/permissions.decorator';
 import { PERMISSIONS } from '../auth/permissions/permissions';
 import { Role } from '@prisma/client';
-import { CreateUserDto, UpdateUserDto, UpdateMeDto } from './dto/user.dto';
+import { CreateUserDto, UpdateUserDto, UpdateMeDto, DeleteMyAccountDto } from './dto/user.dto';
 import { createUploadStorage } from '../common/upload-storage';
 
 const ALLOWED_AVATAR_MIMES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
@@ -103,8 +103,8 @@ export class UsersController {
     @ApiOperation({ summary: 'Delete my own account (GDPR erasure)' })
     @Roles(Role.STUDENT, Role.INSTRUCTOR, Role.COURSE_MANAGER, Role.FINANCE, Role.ADMIN)
     @Delete('me')
-    deleteMe(@Body('currentPassword') currentPassword: string, @Request() req: any) {
-        return this.usersService.deleteMyAccount(req.user.userId, currentPassword);
+    deleteMe(@Body() dto: DeleteMyAccountDto, @Request() req: any) {
+        return this.usersService.deleteMyAccount(req.user.userId, dto.currentPassword);
     }
 
     @ApiOperation({ summary: 'Create a new user (Admin only)' })

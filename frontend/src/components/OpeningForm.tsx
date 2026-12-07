@@ -75,7 +75,7 @@ export default function OpeningForm({ courseId, openingId }: { courseId: string;
                         endDate: dateVal(o.endDate as string),
                         enrollmentDeadline: dateVal(o.enrollmentDeadline as string),
                         price: o.price ? Number(o.price).toString() : '',
-                        currency: (o.currency as string) || 'SAR',
+                        currency: (o.currency as string) || 'YER',
                         priceOld: o.priceOld ? Number(o.priceOld).toString() : '',
                         maxStudents: o.maxStudents ? Number(o.maxStudents).toString() : '',
                         refundWindowDays: o.refundWindowDays != null ? String(o.refundWindowDays) : '',

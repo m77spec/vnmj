@@ -1,14 +1,24 @@
 "use client";
 
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useFetchData } from '@/lib/useFetchData';
 import { API_BASE_URL } from '@/lib/deployment-urls';
 import { useI18n } from '@/lib/i18n-context';
 import { useTheme } from '@/lib/theme-context';
+import { api, getErrorMessage } from '@/lib/api';
 import toast from 'react-hot-toast';
 import Link from 'next/link';
-import { Activity, Database, MemoryStick, ShieldAlert, Server, Cpu, Settings } from 'lucide-react';
+import { Activity, Database, MemoryStick, ShieldAlert, Server, Cpu, Settings, Plus, Save } from 'lucide-react';
 import { PageHeader, SectionHeader, Badge, BtnPrimary } from '../components';
+
+interface CurrencyRow {
+    code: string;
+    symbol: string;
+    nameAr: string;
+    nameEn: string;
+    rate: number | string;
+    isBase: boolean;
+}
 
 interface HealthResponse {
     status?: string;
@@ -21,8 +31,9 @@ interface HealthResponse {
 
 export default function AdminSystemPage() {
     const { data: health, loading: healthLoading, error: healthError } = useFetchData<HealthResponse>('/health');
-    const { t } = useI18n();
+    const { t, locale } = useI18n();
     const { dark } = useTheme();
+    const isArabic = locale === 'ar';
 
     const dbUp = health?.info?.database?.status === 'up';
     const memUp = health?.info?.memory_heap?.status === 'up';
@@ -30,12 +41,101 @@ export default function AdminSystemPage() {
     const apiUrl = API_BASE_URL;
     const env = process.env.NODE_ENV || 'development';
 
-    const [platformCurrency, setPlatformCurrency] = useState('USD');
     const [platformName, setPlatformName] = useState('LaxaLab');
     const [maxUploadSize, setMaxUploadSize] = useState(10);
     const [allowRegistration, setAllowRegistration] = useState(true);
     const [smtpHost, setSmtpHost] = useState('');
     const [smtpPort, setSmtpPort] = useState('587');
+    const [currencies, setCurrencies] = useState<CurrencyRow[]>([]);
+    const [currencyLoading, setCurrencyLoading] = useState(true);
+    const [savingCurrency, setSavingCurrency] = useState<string | null>(null);
+    const [newCurrency, setNewCurrency] = useState({ code: '', symbol: '', nameAr: '', nameEn: '', rate: '' });
+
+    const fetchCurrencies = useCallback(async () => {
+        const response = await api.get<CurrencyRow[]>('/currencies');
+        return response.data.map((currency) => ({ ...currency, rate: String(currency.rate) }));
+    }, []);
+
+    useEffect(() => {
+        let isMounted = true;
+        const initializeCurrencies = async () => {
+            try {
+                const data = await fetchCurrencies();
+                if (isMounted) setCurrencies(data);
+            } catch (error) {
+                if (isMounted) {
+                    toast.error(getErrorMessage(error) || (isArabic ? 'تعذر تحميل العملات.' : 'Unable to load currencies.'));
+                }
+            } finally {
+                if (isMounted) setCurrencyLoading(false);
+            }
+        };
+        void initializeCurrencies();
+        return () => {
+            isMounted = false;
+        };
+    }, [fetchCurrencies, isArabic]);
+
+    const loadCurrencies = useCallback(async () => {
+        try {
+            setCurrencies(await fetchCurrencies());
+        } catch (error) {
+            toast.error(getErrorMessage(error) || (isArabic ? 'تعذر تحميل العملات.' : 'Unable to load currencies.'));
+        } finally {
+            setCurrencyLoading(false);
+        }
+    }, [fetchCurrencies, isArabic]);
+
+    const updateCurrencyRow = (code: string, patch: Partial<CurrencyRow>) => {
+        setCurrencies((current) => current.map((currency) => (
+            currency.code === code ? { ...currency, ...patch } : currency
+        )));
+    };
+
+    const saveCurrency = async (currency: CurrencyRow) => {
+        const rate = Number(currency.rate);
+        if (!Number.isFinite(rate) || rate <= 0) {
+            toast.error(isArabic ? 'أدخل سعر صرف أكبر من صفر.' : 'Enter an exchange rate greater than zero.');
+            return;
+        }
+        if (currency.isBase && rate !== 1) {
+            toast.error(isArabic ? 'سعر العملة الأساسية يجب أن يساوي 1.' : 'The base currency rate must be 1.');
+            return;
+        }
+
+        setSavingCurrency(currency.code);
+        try {
+            await api.patch(`/currencies/${encodeURIComponent(currency.code)}`, { ...currency, rate });
+            toast.success(isArabic ? 'تم حفظ العملة وسعر الصرف.' : 'Currency and exchange rate saved.');
+            await loadCurrencies();
+        } catch (error) {
+            toast.error(getErrorMessage(error) || (isArabic ? 'تعذر حفظ العملة.' : 'Unable to save currency.'));
+        } finally {
+            setSavingCurrency(null);
+        }
+    };
+
+    const addCurrency = async () => {
+        const code = newCurrency.code.trim().toUpperCase();
+        const rate = Number(newCurrency.rate);
+        if (!/^[A-Z]{3}$/.test(code) || !newCurrency.symbol.trim() || !newCurrency.nameAr.trim()
+            || !newCurrency.nameEn.trim() || !Number.isFinite(rate) || rate <= 0) {
+            toast.error(isArabic ? 'أكمل رمز العملة واسمَيها وسعر صرف صحيح.' : 'Enter a 3-letter code, both names, symbol, and a valid rate.');
+            return;
+        }
+
+        setSavingCurrency('new');
+        try {
+            await api.post('/currencies', { ...newCurrency, code, rate });
+            setNewCurrency({ code: '', symbol: '', nameAr: '', nameEn: '', rate: '' });
+            toast.success(isArabic ? 'تمت إضافة العملة.' : 'Currency added.');
+            await loadCurrencies();
+        } catch (error) {
+            toast.error(getErrorMessage(error) || (isArabic ? 'تعذر إضافة العملة.' : 'Unable to add currency.'));
+        } finally {
+            setSavingCurrency(null);
+        }
+    };
 
     const handleSaveSettings = () => {
         toast.success(t('admin.settings_saved'));
@@ -119,6 +219,79 @@ export default function AdminSystemPage() {
             </section>
 
             <section>
+                <SectionHeader
+                    icon={Settings}
+                    title={isArabic ? 'العملات وأسعار الصرف' : 'Currencies & exchange rates'}
+                    subtitle={isArabic
+                        ? 'التثبيت الجديد يبدأ بالريال اليمني. أدخل قيمة وحدة العملة بعملة الأساس الحالية. عند تغيير الأساس، أدخل سعر العملة الجديدة بالأساس القديم وسيعاد تحويل بقية الأسعار تلقائياً. الأسعار يدوية.'
+                        : 'New installations start with YER. Enter each currency as current-base units per one unit. When changing the base, enter the new base currency quote in the old base; other rates are recalculated. Rates are manual.'}
+                    color="amber"
+                />
+                <div className="space-y-5 rounded-2xl border border-gray-200 bg-white p-5 dark:border-white/5 dark:bg-brand-navy-dark">
+                    {currencyLoading ? (
+                        <p className="text-sm font-bold text-gray-500">{isArabic ? 'جارٍ تحميل العملات…' : 'Loading currencies…'}</p>
+                    ) : (
+                        <>
+                            <div className="overflow-x-auto">
+                                <table className="w-full min-w-[760px] text-sm">
+                                    <thead>
+                                        <tr className="border-b border-gray-200 text-start text-xs text-gray-500 dark:border-white/10 dark:text-gray-400">
+                                            <th className="p-3 text-start">{isArabic ? 'الرمز' : 'Code'}</th>
+                                            <th className="p-3 text-start">{isArabic ? 'الاسم العربي' : 'Arabic name'}</th>
+                                            <th className="p-3 text-start">{isArabic ? 'الاسم الإنجليزي' : 'English name'}</th>
+                                            <th className="p-3 text-start">{isArabic ? 'الرمز المختصر' : 'Symbol'}</th>
+                                            <th className="p-3 text-start">{isArabic ? 'سعر الصرف' : 'Rate'}</th>
+                                            <th className="p-3 text-start">{isArabic ? 'الأساس' : 'Base'}</th>
+                                            <th className="p-3 text-start">{isArabic ? 'إجراء' : 'Action'}</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {currencies.map((currency) => (
+                                            <tr key={currency.code} className="border-b border-gray-100 dark:border-white/5">
+                                                <td className="p-3 font-black text-brand-navy dark:text-white">{currency.code}</td>
+                                                <td className="p-3">
+                                                    <input aria-label={`${currency.code} Arabic name`} value={currency.nameAr} onChange={(event) => updateCurrencyRow(currency.code, { nameAr: event.target.value })} className="w-full min-w-28 rounded-lg border border-gray-200 bg-transparent px-2 py-2 dark:border-white/10" />
+                                                </td>
+                                                <td className="p-3">
+                                                    <input aria-label={`${currency.code} English name`} value={currency.nameEn} onChange={(event) => updateCurrencyRow(currency.code, { nameEn: event.target.value })} className="w-full min-w-28 rounded-lg border border-gray-200 bg-transparent px-2 py-2 dark:border-white/10" />
+                                                </td>
+                                                <td className="p-3">
+                                                    <input aria-label={`${currency.code} symbol`} value={currency.symbol} onChange={(event) => updateCurrencyRow(currency.code, { symbol: event.target.value })} className="w-20 rounded-lg border border-gray-200 bg-transparent px-2 py-2 dark:border-white/10" />
+                                                </td>
+                                                <td className="p-3">
+                                                    <input aria-label={`${currency.code} exchange rate`} type="number" min="0.000001" step="any" value={currency.rate} onChange={(event) => updateCurrencyRow(currency.code, { rate: event.target.value })} className="w-32 rounded-lg border border-gray-200 bg-transparent px-2 py-2 dark:border-white/10" />
+                                                </td>
+                                                <td className="p-3">
+                                                    <input aria-label={`${currency.code} set as base currency`} type="radio" name="baseCurrency" checked={currency.isBase} onChange={() => updateCurrencyRow(currency.code, { isBase: true })} className="h-4 w-4 accent-brand-gold" />
+                                                </td>
+                                                <td className="p-3">
+                                                    <button type="button" onClick={() => void saveCurrency(currency)} disabled={savingCurrency !== null} className="inline-flex items-center gap-1.5 rounded-lg bg-brand-navy px-3 py-2 text-xs font-bold text-white disabled:opacity-50">
+                                                        <Save size={14} /> {savingCurrency === currency.code ? (isArabic ? 'جارٍ الحفظ…' : 'Saving…') : (isArabic ? 'حفظ' : 'Save')}
+                                                    </button>
+                                                </td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
+                            <div className="grid gap-3 border-t border-gray-200 pt-5 md:grid-cols-5 dark:border-white/10">
+                                <input aria-label={isArabic ? 'رمز العملة الجديدة' : 'New currency code'} maxLength={3} value={newCurrency.code} onChange={(event) => setNewCurrency({ ...newCurrency, code: event.target.value.toUpperCase() })} placeholder="YER" className="rounded-lg border border-gray-200 bg-transparent px-3 py-2 dark:border-white/10" />
+                                <input aria-label={isArabic ? 'اسم العملة بالعربية' : 'Currency Arabic name'} value={newCurrency.nameAr} onChange={(event) => setNewCurrency({ ...newCurrency, nameAr: event.target.value })} placeholder={isArabic ? 'ريال يمني' : 'Arabic name'} className="rounded-lg border border-gray-200 bg-transparent px-3 py-2 dark:border-white/10" />
+                                <input aria-label={isArabic ? 'اسم العملة بالإنجليزية' : 'Currency English name'} value={newCurrency.nameEn} onChange={(event) => setNewCurrency({ ...newCurrency, nameEn: event.target.value })} placeholder="Yemeni Rial" className="rounded-lg border border-gray-200 bg-transparent px-3 py-2 dark:border-white/10" />
+                                <input aria-label={isArabic ? 'رمز العملة' : 'Currency symbol'} value={newCurrency.symbol} onChange={(event) => setNewCurrency({ ...newCurrency, symbol: event.target.value })} placeholder="ر.ي" className="rounded-lg border border-gray-200 bg-transparent px-3 py-2 dark:border-white/10" />
+                                <div className="flex gap-2">
+                                    <input aria-label={isArabic ? 'سعر صرف العملة الجديدة' : 'New currency exchange rate'} type="number" min="0.000001" step="any" value={newCurrency.rate} onChange={(event) => setNewCurrency({ ...newCurrency, rate: event.target.value })} placeholder="1.0" className="min-w-0 flex-1 rounded-lg border border-gray-200 bg-transparent px-3 py-2 dark:border-white/10" />
+                                    <button type="button" onClick={() => void addCurrency()} disabled={savingCurrency !== null} aria-label={isArabic ? 'إضافة عملة' : 'Add currency'} className="inline-flex items-center justify-center rounded-lg bg-brand-gold px-3 text-brand-navy disabled:opacity-50">
+                                        <Plus size={18} />
+                                    </button>
+                                </div>
+                            </div>
+                        </>
+                    )}
+                </div>
+            </section>
+
+            <section>
                 <SectionHeader icon={Settings} title={t('admin.platform_vars')} subtitle={t('admin.platform_vars_desc')} color="amber" />
                 <div className="bg-white dark:bg-brand-navy-dark border border-gray-200 dark:border-white/5 rounded-2xl p-6">
                     <div className="grid gap-5 md:grid-cols-2">
@@ -132,17 +305,6 @@ export default function AdminSystemPage() {
                                 placeholder="LaxaLab"
                                 className="w-full px-3 py-2 bg-white dark:bg-brand-navy-dark border border-gray-300 dark:border-white/10 rounded-xl text-sm text-brand-navy dark:text-white placeholder:text-gray-400 dark:placeholder:text-gray-500 focus:ring-2 focus:ring-brand-gold outline-none transition"
                             />
-                        </div>
-                        <div>
-                            <label htmlFor="platformCurrency" className="block text-sm font-bold text-gray-600 dark:text-gray-300 mb-1">{t('admin.settings_currency')}</label>
-                            <select
-                                id="platformCurrency"
-                                value={platformCurrency}
-                                onChange={e => setPlatformCurrency(e.target.value)}
-                                className="w-full px-3 py-2 bg-white dark:bg-brand-navy-dark border border-gray-300 dark:border-white/10 rounded-xl text-sm text-brand-navy dark:text-white focus:ring-2 focus:ring-brand-gold outline-none transition"
-                            >
-                                {['USD', 'EUR', 'SAR', 'AED', 'YER'].map(c => <option key={c} value={c}>{c}</option>)}
-                            </select>
                         </div>
                         <div>
                             <label htmlFor="maxUploadSize" className="block text-sm font-bold text-gray-600 dark:text-gray-300 mb-1">{t('admin.settings_max_upload')}</label>

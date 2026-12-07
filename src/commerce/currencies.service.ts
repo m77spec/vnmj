@@ -2,10 +2,7 @@ import { Injectable, BadRequestException, NotFoundException } from '@nestjs/comm
 import { PrismaService } from '../prisma/prisma.service';
 
 const DEFAULT_CURRENCIES = [
-  { code: 'SAR', symbol: 'ر.س', nameAr: 'ريال سعودي', nameEn: 'Saudi Riyal', rate: 1, isBase: true },
-  { code: 'USD', symbol: '$', nameAr: 'دولار أمريكي', nameEn: 'US Dollar', rate: 3.75, isBase: false },
-  { code: 'EUR', symbol: '€', nameAr: 'يورو', nameEn: 'Euro', rate: 4.05, isBase: false },
-  { code: 'AED', symbol: 'د.إ', nameAr: 'درهم إماراتي', nameEn: 'UAE Dirham', rate: 1.02, isBase: false },
+  { code: 'YER', symbol: 'ر.ي', nameAr: 'ريال يمني', nameEn: 'Yemeni Rial', rate: 1, isBase: true },
 ];
 
 @Injectable()
@@ -27,11 +24,26 @@ export class CurrenciesService {
     if (data.rate === undefined || data.rate <= 0) throw new BadRequestException('Rate must be a positive number');
     const existing = await this.prisma.currency.findUnique({ where: { code } });
     if (!existing) throw new NotFoundException('Currency not found');
-    if (data.isBase) {
-      await this.prisma.currency.updateMany({ where: { isBase: true }, data: { isBase: false } });
-    } else if (existing.isBase) {
+    if (data.isBase === false && existing.isBase) {
       throw new BadRequestException('Cannot unset the base currency. Set another currency as base first.');
     }
+    if (existing.isBase && data.rate !== 1) {
+      throw new BadRequestException('The base currency rate must remain 1.');
+    }
+
+    if (data.isBase && !existing.isBase) {
+      const currencies = await this.prisma.currency.findMany();
+      const referenceRate = data.rate;
+      return this.prisma.$transaction(
+        currencies.map((currency) => this.prisma.currency.update({
+          where: { code: currency.code },
+          data: currency.code === code
+            ? { symbol: data.symbol, nameAr: data.nameAr, nameEn: data.nameEn, rate: 1, isBase: true }
+            : { rate: Number(currency.rate) / referenceRate, isBase: false },
+        })),
+      );
+    }
+
     return this.prisma.currency.update({
       where: { code },
       data: { symbol: data.symbol, nameAr: data.nameAr, nameEn: data.nameEn, rate: data.rate, isBase: data.isBase ?? existing.isBase },

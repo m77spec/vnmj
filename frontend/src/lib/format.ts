@@ -1,9 +1,9 @@
 export type Locale = 'ar' | 'en';
 
-const DEFAULT_CURRENCY = (process.env.NEXT_PUBLIC_CURRENCY || 'USD').toUpperCase();
+const DEFAULT_CURRENCY = (process.env.NEXT_PUBLIC_CURRENCY || 'YER').toUpperCase();
 
 function localeTag(locale?: Locale): string {
-    return locale === 'ar' ? 'ar-EG' : 'en-US';
+    return locale === 'ar' ? 'ar-YE' : 'en-US';
 }
 
 /** Localized currency formatting (e.g. "US$1,200" / "١٬٢٠٠ US$"). */

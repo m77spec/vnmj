@@ -371,7 +371,7 @@ model CourseOpening {
   // Fees for this opening (each opening can have its own price/discount)
   price               Decimal             @db.Decimal(10, 2)
   priceOld            Decimal?            @db.Decimal(10, 2)
-  currency            String              @default("SAR")
+  currency            String              @default("YER")
   maxStudents         Int?
   // Number of seats currently held by enrollments that are not REJECTED/REVOKED.
   // Incremented atomically when a seat is claimed (registration/reservation/
@@ -1397,7 +1397,7 @@ model Currency {
   symbol    String
   nameAr    String
   nameEn    String
-  rate      Decimal  @db.Decimal(10, 6)
+  rate      Decimal  @db.Decimal(18, 8)
   isBase    Boolean  @default(false)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1406,7 +1406,7 @@ model Currency {
 model Payment {
   id             String            @id @default(uuid())
   amount         Decimal           @db.Decimal(10, 2)
-  currency       String            @default("SAR")
+  currency       String            @default("YER")
   status         PaymentStatus     @default(PENDING)
   provider       String            @default("MANUAL")
   providerRef    String?
@@ -1480,7 +1480,7 @@ model FinanceExpense {
   vendor           String?
   notes            String?                @db.Text
   amount           Decimal                @db.Decimal(12, 2)
-  currency         String                 @default("SAR")
+  currency         String                 @default("YER")
   paymentReference String?
   createdAt        DateTime               @default(now())
   updatedAt        DateTime               @updatedAt
@@ -1514,7 +1514,7 @@ model RefundRequest {
   id              String       @id @default(uuid())
   status          RefundStatus @default(PENDING)
   amount          Decimal      @db.Decimal(10, 2)
-  currency        String       @default("SAR")
+  currency        String       @default("YER")
   method          RefundMethod
   accountName     String
   accountNumber   String

@@ -497,7 +497,16 @@
         "export_btn": "Export My Data",
         "exporting": "Preparing export...",
         "export_success": "Your data export has been downloaded.",
-        "export_failed": "Failed to export your data. Please try again."
+        "export_failed": "Failed to export your data. Please try again.",
+        "delete_title": "Delete my account",
+        "delete_desc": "Your account will be deleted, or its personal details anonymized if financial or learning records must be retained. This action cannot be undone.",
+        "delete_password": "Enter your current password to confirm",
+        "delete_password_required": "Enter your current password first.",
+        "delete_confirm": "Are you sure you want to delete your account? This action cannot be undone.",
+        "delete_btn": "Permanently delete account",
+        "deleting": "Deleting account...",
+        "delete_success": "Your account was deleted or its personal details were anonymized.",
+        "delete_failed": "Unable to delete your account. Check your password and try again."
     },
     "explore": {
         "heading": "Explore Knowledge",

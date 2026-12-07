@@ -347,6 +347,7 @@
         "certificate_signature": "توقيع الشهادات",
         "navigation": "التنقل الرئيسي",
         "nav_overview": "الرئيسية",
+        "nav_homepage": "إدارة الصفحة الرئيسية",
         "nav_learning": "التعلم",
         "nav_communication": "التواصل",
         "nav_account_payments": "الحساب والمدفوعات",
@@ -496,7 +497,16 @@
         "export_btn": "تصدير بياناتي",
         "exporting": "جارٍ تجهيز التصدير...",
         "export_success": "تم تنزيل ملف بياناتك.",
-        "export_failed": "فشل تصدير بياناتك. حاول مرة أخرى."
+        "export_failed": "فشل تصدير بياناتك. حاول مرة أخرى.",
+        "delete_title": "حذف حسابي",
+        "delete_desc": "سيتم حذف حسابك أو إخفاء بياناته الشخصية إذا كانت هناك سجلات مالية أو تعليمية يجب الاحتفاظ بها. لا يمكن التراجع عن هذا الإجراء.",
+        "delete_password": "أدخل كلمة مرورك الحالية للتأكيد",
+        "delete_password_required": "أدخل كلمة مرورك الحالية أولاً.",
+        "delete_confirm": "هل أنت متأكد من حذف حسابك؟ لا يمكن التراجع عن هذا الإجراء.",
+        "delete_btn": "حذف الحساب نهائياً",
+        "deleting": "جارٍ حذف الحساب...",
+        "delete_success": "تم حذف الحساب أو إخفاء بياناته الشخصية.",
+        "delete_failed": "تعذر حذف الحساب. تحقق من كلمة المرور وحاول مرة أخرى."
     },
     "explore": {
         "heading": "استكشف المعرفة",
@@ -1390,6 +1400,7 @@
         "nav_blog": "المدونة",
         "nav_chats": "المحادثات",
         "nav_announcements": "الإعلانات",
+
         "nav_courses": "الدورات",
         "nav_course_interests": "المهتمون بالدورات",
         "nav_learning_paths": "مسارات التعلم",
@@ -1403,7 +1414,6 @@
         "nav_openings": "الفتحات",
         "nav_certificates": "الشهادات",
         "nav_overview": "نظرة عامة",
-        "nav_homepage": "إدارة الصفحة الرئيسية",
         "nav_system": "النظام",
         "nav_tickets": "طلبات الدعم",
         "nav_students": "الطلاب",

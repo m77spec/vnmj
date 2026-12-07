@@ -323,7 +323,7 @@ export default function CourseDetailsPage({ initialCourse }: { initialCourse?: C
         lastViewedCourse.current = course.id;
         const opening = course.openings?.find((item) => item.status === 'OPEN') ?? course.openings?.[0];
         trackEvent('view_item', {
-            currency: opening?.currency || 'SAR',
+            currency: opening?.currency || 'YER',
             items: [{
                 item_id: course.id,
                 item_name: pick(course, 'title') || course.titleEn || course.titleAr,
@@ -390,7 +390,7 @@ export default function CourseDetailsPage({ initialCourse }: { initialCourse?: C
                 headers: { 'Content-Type': 'multipart/form-data' },
             });
             trackEvent('enrollment_application_submitted', {
-                currency: selectedOpening.currency || 'SAR',
+                currency: selectedOpening.currency || 'YER',
                 value: Number(coupon?.finalAmount ?? selectedOpening.price),
                 items: [{ item_id: id, item_name: course?.titleEn || course?.titleAr || id }],
             });
@@ -450,7 +450,7 @@ export default function CourseDetailsPage({ initialCourse }: { initialCourse?: C
 
     const handleEnrollClick = (target: Opening) => {
         trackEvent('begin_checkout', {
-            currency: target.currency || 'SAR',
+            currency: target.currency || 'YER',
             value: Number(target.price),
             items: [{ item_id: id, item_name: course?.titleEn || course?.titleAr }],
         });

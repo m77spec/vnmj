@@ -168,7 +168,7 @@ function EmptyState({ icon: Icon, text }: { icon: typeof BookOpen; text: string 
 }
 
 function ProfileContent() {
-    const { user } = useAuth();
+    const { user, logout } = useAuth();
     const { t, locale } = useI18n();
     // Falls back to the other language rather than showing a blank title when
     // one translation has not been filled in.
@@ -230,6 +230,8 @@ function ProfileContent() {
     const [savingPw, setSavingPw] = useState(false);
 
     const [exportLoading, setExportLoading] = useState(false);
+    const [deletePassword, setDeletePassword] = useState('');
+    const [deletingAccount, setDeletingAccount] = useState(false);
     const [uploadingAvatar, setUploadingAvatar] = useState(false);
     const avatarInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -374,6 +376,25 @@ function ProfileContent() {
             toast.error(getErrorMessage(err) || t('gdpr.export_failed'));
         } finally {
             setExportLoading(false);
+        }
+    };
+
+    const deleteAccount = async () => {
+        if (!deletePassword) {
+            toast.error(t('gdpr.delete_password_required'));
+            return;
+        }
+        if (!window.confirm(t('gdpr.delete_confirm'))) return;
+
+        setDeletingAccount(true);
+        try {
+            await api.delete('/users/me', { data: { currentPassword: deletePassword } });
+            toast.success(t('gdpr.delete_success'));
+            logout();
+        } catch (err) {
+            toast.error(getErrorMessage(err) || t('gdpr.delete_failed'));
+        } finally {
+            setDeletingAccount(false);
         }
     };
 
@@ -1114,6 +1135,29 @@ function ProfileContent() {
                                             className="inline-flex items-center gap-2 bg-gradient-to-r from-brand-gold to-brand-gold-dark text-black px-6 py-3 font-bold rounded-xl hover:from-brand-gold-dark hover:to-brand-gold-dark transition disabled:opacity-50"
                                         >
                                             <Download size={16} /> {exportLoading ? t('gdpr.exporting') : t('gdpr.export_btn')}
+                                        </button>
+                                    </div>
+                                    <div className="mt-5 rounded-2xl border border-red-200 dark:border-red-900/50 bg-red-50/60 dark:bg-red-950/20 p-6">
+                                        <h4 className="font-black text-red-700 dark:text-red-300 mb-1.5">{t('gdpr.delete_title')}</h4>
+                                        <p className="text-sm text-red-800/80 dark:text-red-200/80 mb-4">{t('gdpr.delete_desc')}</p>
+                                        <label htmlFor="delete-account-password" className="block text-sm font-bold text-gray-700 dark:text-gray-200 mb-2">
+                                            {t('gdpr.delete_password')}
+                                        </label>
+                                        <input
+                                            id="delete-account-password"
+                                            type="password"
+                                            autoComplete="current-password"
+                                            value={deletePassword}
+                                            onChange={(event) => setDeletePassword(event.target.value)}
+                                            className={inputCls}
+                                        />
+                                        <button
+                                            type="button"
+                                            onClick={deleteAccount}
+                                            disabled={deletingAccount || !deletePassword}
+                                            className="mt-4 inline-flex items-center gap-2 rounded-xl bg-red-700 px-5 py-3 font-bold text-white transition hover:bg-red-800 disabled:cursor-not-allowed disabled:opacity-50"
+                                        >
+                                            {deletingAccount ? t('gdpr.deleting') : t('gdpr.delete_btn')}
                                         </button>
                                     </div>
                                 </div>

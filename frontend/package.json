@@ -39,9 +39,13 @@
     "@types/react-dom": "^19",
     "eslint": "^9",
     "eslint-config-next": "^16.3.5",
+    "eslint-plugin-react-hooks": "^7.1.1",
     "tailwindcss": "^4",
     "typescript": "^5",
     "wrangler": "^4.166.0"
+  },
+  "overrides": {
+    "ws": "^8.23.1"
   },
   "engines": {
     "node": ">=22.12.0"

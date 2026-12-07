@@ -91,3 +91,10 @@ export class UpdateMeDto {
     @Length(2, 5)
     language?: string;
 }
+
+export class DeleteMyAccountDto {
+    @ApiProperty({ description: 'Current password, required to confirm account deletion.' })
+    @IsString()
+    @IsNotEmpty()
+    currentPassword!: string;
+}

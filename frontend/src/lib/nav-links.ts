@@ -260,7 +260,7 @@ export function buildNavLinks(t: (key: string) => string): NavLink[] {
 export function buildAdminNavLinks(t: (key: string) => string): NavLink[] {
     return [
         { name: t('admin.nav_overview'), href: '/dashboard/admin', icon: LayoutDashboard, roles: ['ADMIN'] },
-        { name: t('admin.nav_homepage'), href: '/dashboard/admin/homepage', icon: PanelTop, roles: ['ADMIN'] },
+        { name: t('sidebar.nav_homepage'), href: '/dashboard/admin/homepage', icon: PanelTop, roles: ['ADMIN'] },
         { name: t('admin.nav_courses'), href: '/dashboard/admin/courses', icon: BookOpen, roles: ['ADMIN', 'COURSE_MANAGER'] },
         { name: t('admin.nav_course_interests'), href: '/dashboard/admin/course-interests', icon: BellRing, roles: ['ADMIN', 'COURSE_MANAGER'] },
         { name: t('admin.nav_learning_paths'), href: '/dashboard/admin/learning-paths', icon: Route, roles: ['ADMIN', 'COURSE_MANAGER'] },

@@ -81,7 +81,7 @@ export default function FinanceAccountingPage() {
     const [vendor, setVendor] = useState('');
     const [notes, setNotes] = useState('');
     const [amount, setAmount] = useState('');
-    const [currency, setCurrency] = useState('SAR');
+    const [currency, setCurrency] = useState('YER');
     const [category, setCategory] = useState('OTHER');
     const [openingId, setOpeningId] = useState('');
     const [shareOpeningId, setShareOpeningId] = useState('');
@@ -279,7 +279,7 @@ export default function FinanceAccountingPage() {
                                             {categoryOptions.map((option) => <option key={option} value={option}>{categoryLabel(option, isArabic)}</option>)}
                                         </select>
                                         <select value={currency} onChange={(event) => setCurrency(event.target.value)} disabled={Boolean(openingId)} className="rounded-xl border border-gray-300 bg-transparent px-3 py-2.5 text-sm disabled:opacity-60 dark:border-white/10">
-                                            {Array.from(new Set(['SAR', ...currencyOptions])).map((option) => <option key={option} value={option}>{option}</option>)}
+                                            {Array.from(new Set(['YER', ...currencyOptions])).map((option) => <option key={option} value={option}>{option}</option>)}
                                         </select>
                                     </div>
                                 </>

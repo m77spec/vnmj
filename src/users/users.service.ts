@@ -455,34 +455,41 @@ export class UsersService {
         const pwMatches = await bcrypt.compare(currentPassword, user.passwordHash);
         if (!pwMatches) throw new BadRequestException('Password is incorrect');
 
-        await this.prisma.$transaction([
-            this.prisma.refreshToken.deleteMany({ where: { userId } }),
-            this.prisma.notification.deleteMany({ where: { userId } }),
-            this.prisma.message.deleteMany({ where: { OR: [{ senderId: userId }, { recipientId: userId }] } }),
-        ]);
+        const result = await this.prisma.$transaction(async (tx) => {
+            await tx.refreshToken.deleteMany({ where: { userId } });
+            await tx.notification.deleteMany({ where: { userId } });
+            await tx.message.deleteMany({ where: { OR: [{ senderId: userId }, { recipientId: userId }] } });
 
-        try {
-            await this.prisma.user.delete({ where: { id: userId } });
-            await this.audit.logAction(`User ${userId} deleted their own account (GDPR)`);
-            return { ok: true, deleted: true };
-        } catch {
-            // Hard delete blocked by relational integrity — anonymize instead (GDPR erasure equivalent)
-            const anonEmail = `deleted-${randomUUID()}@laxalab.local`;
-            await this.prisma.user.update({
-                where: { id: userId },
-                data: {
-                    email: anonEmail,
-                    passwordHash: await bcrypt.hash(randomUUID(), 12),
-                    isActive: false,
-                    twoFactorEnabled: false,
-                    twoFactorSecret: null,
-                    emailVerifiedAt: null,
-                    metadata: { anonymized: true, anonymizedAt: new Date().toISOString() },
-                },
-            });
-            await this.audit.logAction(`User ${userId} account anonymized (GDPR) because of relational constraints`);
-            return { ok: true, deleted: false, anonymized: true };
-        }
+            try {
+                await tx.user.delete({ where: { id: userId } });
+                return { ok: true, deleted: true };
+            } catch (error) {
+                if (!this.describeDanglingReferences(error)) throw error;
+
+                const anonEmail = `deleted-${randomUUID()}@laxalab.local`;
+                await tx.user.update({
+                    where: { id: userId },
+                    data: {
+                        email: anonEmail,
+                        passwordHash: await bcrypt.hash(randomUUID(), 12),
+                        isActive: false,
+                        twoFactorEnabled: false,
+                        twoFactorSecret: null,
+                        emailVerifiedAt: null,
+                        metadata: { anonymized: true, anonymizedAt: new Date().toISOString() },
+                    },
+                });
+                return { ok: true, deleted: false, anonymized: true };
+            }
+        });
+
+        await this.userCache.invalidate(userId);
+        await this.audit.logAction(
+            result.deleted
+                ? `User ${userId} deleted their own account (GDPR)`
+                : `User ${userId} account anonymized (GDPR) because of relational constraints`,
+        );
+        return result;
     }
 
     async create(dto: CreateUserDto, adminId: string, ip?: string) {

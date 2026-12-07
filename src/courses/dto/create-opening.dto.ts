@@ -43,7 +43,7 @@ export class CreateOpeningDto {
     @Min(0)
     price!: number;
 
-    @ApiPropertyOptional({ description: 'Currency code for this opening', enum: ['YER', 'SAR', 'USD', 'AED', 'EUR', 'GBP', 'EGP', 'KWD', 'BHD', 'OMR', 'QAR'], example: 'YER', default: 'SAR' })
+    @ApiPropertyOptional({ description: 'Currency code for this opening', enum: ['YER', 'SAR', 'USD', 'AED', 'EUR', 'GBP', 'EGP', 'KWD', 'BHD', 'OMR', 'QAR'], example: 'YER', default: 'YER' })
     @IsOptional()
     @IsIn(['YER', 'SAR', 'USD', 'AED', 'EUR', 'GBP', 'EGP', 'KWD', 'BHD', 'OMR', 'QAR'], { message: 'currency must be a supported currency code' })
     currency?: string;
