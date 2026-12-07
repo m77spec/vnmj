@@ -1,7 +1,7 @@
 "use client";
 
 import Link from 'next/link';
-import { BookOpen, Users, Eye, ArrowLeft, Briefcase, GraduationCap, Clock, UserRound, Award, Languages, Link2 } from 'lucide-react';
+import { BookOpen, Eye, ArrowLeft, Briefcase, GraduationCap, Clock, UserRound, Award, Languages, Link2 } from 'lucide-react';
 import { useI18n } from '@/lib/i18n-context';
 import { useTheme } from '@/lib/theme-context';
 import MarketingShell from '@/components/MarketingShell';
@@ -413,12 +413,6 @@ export default function InstructorProfileContent({ id }: { id: string }) {
                                         <p className={`text-sm leading-relaxed mb-4 line-clamp-3 flex-1 ${muted(dark)}`}>
                                             {pick(course, 'excerpt')}
                                         </p>
-                                        <div className={`flex items-center justify-between text-xs font-bold mb-5 ${muted(dark)}`}>
-                                            <span className="flex items-center gap-1">
-                                                <Users size={13} className="text-brand-gold" />
-                                                {t('instructorProfile.course_students').replace('{n}', formatNumber(course._count?.enrollments ?? 0, locale))}
-                                            </span>
-                                        </div>
                                         <Link
                                             href={`/courses/${course.id}`}
                                             className={`py-3.5 border-2 font-bold rounded-xl transition-colors flex items-center justify-center gap-2 ${dark ? 'border-white/10 text-white hover:border-brand-gold hover:text-brand-gold-light' : 'border-gray-200 text-brand-navy hover:border-brand-gold hover:text-brand-gold-dark'}`}

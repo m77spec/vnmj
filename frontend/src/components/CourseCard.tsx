@@ -17,7 +17,6 @@ import {
     Sparkles,
     Star,
     Unlock,
-    Users,
 } from 'lucide-react';
 import { API_BASE_URL } from '@/lib/api';
 import { formatNumber, formatPrice } from '@/lib/format';
@@ -129,7 +128,6 @@ export default function CourseCard({
 
     const reviewCount = course.reviewCount ?? 0;
     const averageRating = course.averageRating ?? 0;
-    const studentCount = course._count?.enrollments ?? 0;
     const enrollmentStatus = course.enrollmentStatus;
     const enrollmentMessage = enrollmentStatus === 'APPROVED'
         ? t('explore.enrollment_approved')
@@ -275,12 +273,6 @@ export default function CourseCard({
                         <span className="inline-flex items-center gap-1.5">
                             <Clock size={14} className={'text-accent'} />
                             {pick(course, 'duration')}
-                        </span>
-                    )}
-                    {studentCount > 0 && (
-                        <span className="inline-flex items-center gap-1.5">
-                            <Users size={14} className={'text-accent'} />
-                            {formatNumber(studentCount, locale)} {t('explore.students')}
                         </span>
                     )}
                 </div>
