@@ -10,6 +10,7 @@ type Locale = 'ar' | 'en';
 // applies once. From here on an explicit choice is what selects the language.
 const LOCALE_COOKIE = 'laxalab_locale_v2';
 const LOCALE_REWRITE_HEADER = 'x-laxalab-locale-rewrite';
+const SEO_PATH_HEADER = 'x-laxalab-seo-path';
 const DEFAULT_LOCALE: Locale = 'ar';
 const SKIP_PATHS = ['/sitemap.xml', '/robots.txt', '/manifest.webmanifest', '/favicon.ico'];
 const EXT_RE = /\.(png|jpe?g|svg|gif|webp|ico|avif|woff2?|ttf|eot|otf|pdf|mp4|webm)$/i;
@@ -152,6 +153,7 @@ export function middleware(req: NextRequest) {
             : base;
         const headers = new Headers(req.headers);
         headers.set(LOCALE_REWRITE_HEADER, '1');
+        headers.set(SEO_PATH_HEADER, pathname);
         const res = NextResponse.rewrite(url, { request: { headers } });
         setLocaleCookie(res, locale);
         return res;

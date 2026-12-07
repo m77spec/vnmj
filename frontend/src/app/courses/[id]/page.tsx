@@ -28,7 +28,6 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     return {
         title: course.titleEn || course.titleAr,
         description: course.excerptEn || course.excerptAr || course.descriptionEn || course.descriptionAr || undefined,
-        alternates: { canonical: `/courses/${course.id}` },
         openGraph: course.coverImageUrl
             ? { images: [{ url: `${API_BASE_URL}${course.coverImageUrl}` }] }
             : undefined,

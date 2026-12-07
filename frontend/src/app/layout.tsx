@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from 'next';
-import { cookies } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 import localFont from 'next/font/local';
 import './globals.css';
 import { AuthProvider } from '@/lib/auth-context';
@@ -34,28 +34,48 @@ const manrope = localFont({
   display: 'swap',
 });
 
-export const metadata: Metadata = {
-  metadataBase: new URL(SITE_URL),
-  title: { default: 'Laxalab', template: '%s | Laxalab' },
-  description: 'Laxalab — Professional online learning, certification and career development in Arabic and English.',
-  alternates: {
-    canonical: '/ar',
-    languages: {
-      'ar': '/ar',
-      'en': '/en',
-      'x-default': '/ar',
+export async function generateMetadata(): Promise<Metadata> {
+  const requestHeaders = await headers();
+  const publicPath = requestHeaders.get('x-laxalab-seo-path') || '/ar';
+  const localeMatch = publicPath.match(/^\/(ar|en)(?=\/|$)/);
+  const locale = localeMatch?.[1] === 'en' ? 'en' : 'ar';
+  const localizedPath = localeMatch ? publicPath.slice(localeMatch[0].length) : publicPath;
+  const routePath = localizedPath === '/' ? '' : localizedPath.replace(/\/+$/, '');
+  const canonicalPath = `/${locale}${routePath}`;
+  const canonicalUrl = new URL(canonicalPath, SITE_URL).toString();
+  const arabicUrl = new URL(`/ar${routePath}`, SITE_URL).toString();
+  const englishUrl = new URL(`/en${routePath}`, SITE_URL).toString();
+  const isArabic = locale === 'ar';
+  const brandTitle = isArabic
+    ? 'LaxaLab | منصة لاكسا لاب للتعليم والتدريب في اليمن'
+    : 'LaxaLab | Online Learning and Training in Yemen';
+  const description = isArabic
+    ? 'لاكسا لاب منصة تعليم إلكتروني في اليمن والعالم العربي، تقدم دورات تدريبية عملية وشهادات وتطويرًا مهنيًا باللغتين العربية والإنجليزية.'
+    : 'LaxaLab is an online learning platform in Yemen and the Arab world, offering practical courses, certificates, and professional development in Arabic and English.';
+
+  return {
+    metadataBase: new URL(SITE_URL),
+    title: { default: brandTitle, template: '%s | LaxaLab' },
+    description,
+    alternates: {
+      canonical: canonicalPath,
+      languages: {
+        ar: arabicUrl,
+        en: englishUrl,
+        'x-default': arabicUrl,
+      },
     },
-  },
-  openGraph: {
-    title: 'Laxalab',
-    description: 'Professional online learning, certification and career development in Arabic and English.',
-    type: 'website',
-    locale: 'ar_AR',
-    url: SITE_URL,
-    siteName: 'Laxalab',
-  },
-  robots: { index: true, follow: true },
-};
+    openGraph: {
+      title: brandTitle,
+      description,
+      type: 'website',
+      locale: isArabic ? 'ar_YE' : 'en_US',
+      url: canonicalUrl,
+      siteName: 'LaxaLab',
+    },
+    robots: { index: true, follow: true },
+  };
+}
 
 export const viewport: Viewport = {
   width: 'device-width',
@@ -77,16 +97,16 @@ async function getLocale(): Promise<'ar' | 'en'> {
 const organizationJsonLd = {
   '@context': 'https://schema.org',
   '@type': 'Organization',
-  name: 'Laxalab',
+  name: 'LaxaLab',
   url: SITE_URL,
-  description: 'Professional online learning, certification and career development.',
-  sameAs: [],
+  alternateName: ['لاكسا لاب', 'Laxalab'],
+  description: 'منصة تعليم إلكتروني في اليمن والعالم العربي للدورات التدريبية والشهادات والتطوير المهني.',
 };
 
 const websiteJsonLd = {
   '@context': 'https://schema.org',
   '@type': 'WebSite',
-  name: 'Laxalab',
+  name: 'LaxaLab',
   url: SITE_URL,
   inLanguage: ['ar', 'en'],
 };
