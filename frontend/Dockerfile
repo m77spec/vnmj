@@ -54,7 +54,8 @@ COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
 # build-root folder (e.g. "app", "frontend", ...). Find the real server.js
 # wherever it is and flatten it to the image root, so /app/server.js always
 # exists regardless of the start command used by the platform.
-RUN dir="$(dirname "$(find /app -maxdepth 2 -name server.js | head -1)")" && cp -r "$dir/." /app/
+RUN dir="$(dirname "$(find /app -maxdepth 2 -name server.js | head -1)")" && \
+    if [ "$dir" != "/app" ]; then cp -r "$dir/." /app/; fi
 RUN chown -R nextjs:nodejs /app
 COPY --from=builder --chown=nextjs:nodejs /app/.next/static /app/.next/static
 
