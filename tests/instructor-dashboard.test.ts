@@ -9,6 +9,7 @@ function makeService(overrides: {
     submissionsByEnrollment?: any[];
     attendanceByEnrollment?: any[];
     ungradedCount?: number;
+    dueNext7TaskCount?: number;
     sessions?: any[];
 } = {}) {
     const calls: Array<{ model: string; args: any }> = [];
@@ -29,6 +30,10 @@ function makeService(overrides: {
             findMany: async (args: any) => {
                 calls.push({ model: 'courseTask', args });
                 return overrides.tasks ?? [];
+            },
+            count: async (args: any) => {
+                calls.push({ model: 'courseTask.count', args });
+                return overrides.dueNext7TaskCount ?? 0;
             },
         },
         taskSubmission: {
@@ -67,6 +72,7 @@ describe('instructor dashboard summary', () => {
             activeOpeningCount: 0,
             approvedStudentCount: 0,
             ungradedSubmissionCount: 0,
+            dueNext7TaskCount: 0,
             openings: [],
             openingReports: [],
             upcomingSessions: [],
@@ -88,6 +94,7 @@ describe('instructor dashboard summary', () => {
                 openingId: openings[index % openings.length].id,
             })),
             ungradedCount: 4,
+            dueNext7TaskCount: 3,
             sessions,
         });
 
@@ -96,6 +103,7 @@ describe('instructor dashboard summary', () => {
         assert.equal(summary.activeOpeningCount, 2);
         assert.equal(summary.approvedStudentCount, 12);
         assert.equal(summary.ungradedSubmissionCount, 4);
+        assert.equal(summary.dueNext7TaskCount, 3);
         assert.deepEqual(summary.upcomingSessions, sessions);
 
         const openingQuery = calls.find((call) => call.model === 'courseOpening')!.args;

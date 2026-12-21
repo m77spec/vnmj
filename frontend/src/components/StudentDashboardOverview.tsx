@@ -57,6 +57,8 @@ interface StudentDashboardData {
         completedCourseCount: number;
         pendingTaskCount: number;
         overdueTaskCount: number;
+        dueTodayCount?: number;
+        dueNext7Count?: number;
         pendingGradingCount: number;
     };
     courses: DashboardCourse[];
@@ -131,6 +133,29 @@ export default function StudentDashboardOverview() {
                     </div>
                 ))}
             </div>
+
+            {(data.summary.overdueTaskCount > 0 || (data.summary.dueTodayCount ?? 0) > 0 || (data.summary.dueNext7Count ?? 0) > 0) && (
+                <section className="grid min-w-0 gap-3 rounded-2xl border border-amber-500/20 bg-gradient-to-r from-amber-500/10 via-white to-sky-500/5 p-4 shadow-sm dark:border-amber-400/15 dark:from-amber-500/10 dark:via-brand-navy-dark dark:to-sky-500/5 sm:grid-cols-[1fr_auto] sm:items-center sm:p-5" aria-label={t('studentHome.reminders_heading')}>
+                    <div className="flex min-w-0 items-start gap-3">
+                        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-300">
+                            <Clock size={19} />
+                        </span>
+                        <div className="min-w-0">
+                            <h2 className="font-black text-brand-navy dark:text-white">{t('studentHome.reminders_heading')}</h2>
+                            <p className="mt-1 text-sm text-gray-600 dark:text-gray-300">
+                                {data.summary.overdueTaskCount > 0
+                                    ? t('studentHome.overdue_reminder').replace('{count}', String(data.summary.overdueTaskCount))
+                                    : (data.summary.dueTodayCount ?? 0) > 0
+                                        ? t('studentHome.today_reminder').replace('{count}', String(data.summary.dueTodayCount))
+                                        : t('studentHome.week_reminder').replace('{count}', String(data.summary.dueNext7Count ?? 0))}
+                            </p>
+                        </div>
+                    </div>
+                    <Link href="/dashboard/tasks" className="inline-flex items-center justify-center gap-2 rounded-xl bg-brand-navy px-4 py-2.5 text-sm font-black text-white transition hover:bg-brand-navy-light dark:bg-brand-gold dark:text-ink-on-gold">
+                        {t('studentHome.open_tasks')} <Arrow size={14} />
+                    </Link>
+                </section>
+            )}
 
             <div className="grid min-w-0 gap-4 lg:grid-cols-2">
                 <section className="min-w-0 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm dark:border-white/5 dark:bg-brand-navy-dark sm:p-5" aria-labelledby="student-tasks-heading">

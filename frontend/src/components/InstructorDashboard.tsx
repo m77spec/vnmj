@@ -41,6 +41,7 @@ interface InstructorDashboardData {
     activeOpeningCount: number;
     approvedStudentCount: number;
     ungradedSubmissionCount: number;
+    dueNext7TaskCount?: number;
     openings: InstructorOpening[];
     openingReports: InstructorOpeningReport[];
     upcomingSessions: UpcomingSession[];
@@ -94,6 +95,27 @@ export default function InstructorDashboard() {
                     </div>
                 ))}
             </div>
+
+            {((data?.ungradedSubmissionCount ?? 0) > 0 || (data?.dueNext7TaskCount ?? 0) > 0) && (
+                <section className="grid gap-3 rounded-2xl border border-brand-gold/20 bg-gradient-to-r from-brand-gold/10 via-brand-navy-dark to-white/[0.03] p-4 sm:grid-cols-[1fr_auto] sm:items-center sm:p-5" aria-label={isAr ? 'تنبيهات التدريس' : 'Teaching reminders'}>
+                    <div className="flex min-w-0 items-start gap-3">
+                        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-gold/15 text-brand-gold-light">
+                            <ClipboardCheck size={19} />
+                        </span>
+                        <div className="min-w-0">
+                            <h2 className="font-black text-white">{isAr ? 'تحتاج إلى انتباهك' : 'Needs your attention'}</h2>
+                            <p className="mt-1 text-sm text-gray-300">
+                                {isAr
+                                    ? `${data?.ungradedSubmissionCount ?? 0} تسليم بانتظار التصحيح · ${(data?.dueNext7TaskCount ?? 0)} مهمة تستحق خلال 7 أيام`
+                                    : `${data?.ungradedSubmissionCount ?? 0} submissions awaiting grading · ${data?.dueNext7TaskCount ?? 0} tasks due in 7 days`}
+                            </p>
+                        </div>
+                    </div>
+                    <Link href="/dashboard/submissions" className="inline-flex items-center justify-center rounded-xl bg-brand-gold px-4 py-2.5 text-sm font-black text-ink-on-gold transition hover:bg-brand-gold-light">
+                        {isAr ? 'مراجعة التسليمات' : 'Review submissions'}
+                    </Link>
+                </section>
+            )}
 
             {error && (
                 <div role="alert" className="rounded-xl border border-red-500/20 bg-red-500/10 p-4 text-sm font-semibold text-red-400">

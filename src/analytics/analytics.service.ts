@@ -277,6 +277,18 @@ export class AnalyticsService {
         const overdueTaskCount = actionableTasks.filter((task) =>
             task.dueDate && task.dueDate.getTime() < now.getTime(),
         ).length;
+        const startOfToday = new Date(now);
+        startOfToday.setHours(0, 0, 0, 0);
+        const endOfToday = new Date(now);
+        endOfToday.setHours(23, 59, 59, 999);
+        const endOfNextWeek = new Date(endOfToday);
+        endOfNextWeek.setDate(endOfNextWeek.getDate() + 7);
+        const dueTodayCount = actionableTasks.filter((task) =>
+            task.dueDate && task.dueDate.getTime() >= startOfToday.getTime() && task.dueDate.getTime() <= endOfToday.getTime(),
+        ).length;
+        const dueNext7Count = actionableTasks.filter((task) =>
+            task.dueDate && task.dueDate.getTime() > endOfToday.getTime() && task.dueDate.getTime() <= endOfNextWeek.getTime(),
+        ).length;
         const pendingGradingCount = tasks.filter((task) =>
             task.submissions.some((submission) =>
                 enrollmentIdsByOpening.get(task.opening.id)?.has(submission.enrollmentId) &&
@@ -290,6 +302,8 @@ export class AnalyticsService {
                 completedCourseCount: courseRows.filter((course) => course.openingStatus === 'ENDED').length,
                 pendingTaskCount: actionableTasks.length,
                 overdueTaskCount,
+                dueTodayCount,
+                dueNext7Count,
                 pendingGradingCount,
             },
             courses: courseRows,
@@ -360,6 +374,7 @@ export class AnalyticsService {
                 activeOpeningCount: 0,
                 approvedStudentCount: 0,
                 ungradedSubmissionCount: 0,
+                dueNext7TaskCount: 0,
                 openings: [],
                 openingReports: [],
                 upcomingSessions: [],
@@ -374,7 +389,9 @@ export class AnalyticsService {
             .filter((opening) => opening.instructorId === userId || opening.instructorGrants?.[0]?.canManageSessions)
             .map((opening) => opening.id);
         const now = new Date();
-        const [enrollments, dueTasks, submissionsByEnrollment, attendanceByEnrollment, ungradedSubmissionCount, upcomingSessions] = await Promise.all([
+        const endOfNextWeek = new Date(now);
+        endOfNextWeek.setDate(endOfNextWeek.getDate() + 7);
+        const [enrollments, dueTasks, submissionsByEnrollment, attendanceByEnrollment, ungradedSubmissionCount, upcomingSessions, upcomingTaskCount] = await Promise.all([
             analyticsOpeningIds.length
                 ? this.prisma.enrollment.findMany({
                     where: { openingId: { in: analyticsOpeningIds }, status: 'APPROVED' },
@@ -444,6 +461,14 @@ export class AnalyticsService {
                 },
             })
                 : Promise.resolve([]),
+            analyticsOpeningIds.length
+                ? this.prisma.courseTask.count({
+                    where: {
+                        openingId: { in: analyticsOpeningIds },
+                        dueDate: { gt: now, lte: endOfNextWeek },
+                    },
+                })
+                : Promise.resolve(0),
         ]);
 
         const dueTaskCounts = new Map<string, number>();
@@ -501,6 +526,7 @@ export class AnalyticsService {
             activeOpeningCount: openings.filter((opening) => opening.status === 'STARTED' || opening.status === 'OPEN').length,
             approvedStudentCount: enrollments.length,
             ungradedSubmissionCount,
+            dueNext7TaskCount: upcomingTaskCount,
             openings: visibleOpenings,
             openingReports,
             upcomingSessions,

@@ -191,6 +191,8 @@ describe('student dashboard overview', () => {
             completedCourseCount: 1,
             pendingTaskCount: 3,
             overdueTaskCount: 1,
+            dueTodayCount: 1,
+            dueNext7Count: 1,
             pendingGradingCount: 1,
         });
         assert.equal(dashboard.courses.find((course) => course.courseId === 'course-online')?.progressPercent, 50);
