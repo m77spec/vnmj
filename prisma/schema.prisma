@@ -89,6 +89,13 @@ enum ContactMethod {
   PHONE
 }
 
+enum WhatsAppDeliveryStatus {
+  PENDING
+  PROCESSING
+  SENT
+  FAILED
+}
+
 enum PaymentStatus {
   PENDING
   PAID
@@ -1528,6 +1535,35 @@ model PaymentReceipt {
 
   @@index([studentId, paidAt])
   @@index([paidAt])
+}
+
+model WhatsAppRecipient {
+  id                    String   @id @default(uuid())
+  name                  String
+  phoneNumber           String   @unique
+  receiptAlertsEnabled  Boolean  @default(false)
+  consentConfirmedAt    DateTime
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+}
+
+model WhatsAppDelivery {
+  id             String                @id @default(uuid())
+  dedupeKey      String                @unique
+  kind           String
+  recipientName  String
+  phoneNumber    String
+  text           String                @db.Text
+  status         WhatsAppDeliveryStatus @default(PENDING)
+  attempts       Int                   @default(0)
+  nextAttemptAt  DateTime              @default(now())
+  claimedAt      DateTime?
+  sentAt         DateTime?
+  lastError      String?
+  createdAt      DateTime              @default(now())
+
+  @@index([status, nextAttemptAt])
+  @@index([createdAt])
 }
 
 model FinanceExpense {

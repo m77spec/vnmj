@@ -1,9 +1,42 @@
-import { Injectable, ServiceUnavailableException, BadGatewayException } from '@nestjs/common';
+import { BadGatewayException, BadRequestException, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { Cron, CronExpression } from '@nestjs/schedule';
+import { CourseInterestStatus, EnrollmentStatus, Prisma } from '@prisma/client';
+import { createHash, randomUUID } from 'crypto';
+import { PrismaService } from '../prisma/prisma.service';
+
+type AudienceSegment = 'students' | 'interested';
+type AudienceRecipient = { id: string; name: string; phoneNumber: string; course: string };
+
+function normalizePhone(value: string): string | null {
+    const digits = value.trim().replace(/[\s()-]/g, '').replace(/^\+/, '');
+    return /^[1-9]\d{7,14}$/.test(digits) ? `+${digits}` : null;
+}
+
+function metadataRecord(value: Prisma.JsonValue | null): Record<string, Prisma.JsonValue> {
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+        ? value as Record<string, Prisma.JsonValue>
+        : {};
+}
+
+function displayName(value: Prisma.JsonValue | null, fallback: string): string {
+    const name = metadataRecord(value).fullName;
+    return typeof name === 'string' && name.trim() ? name.trim().slice(0, 80) : fallback;
+}
+
+function interpolateMessage(text: string, recipient: AudienceRecipient): string {
+    return text
+        .replace(/\{name\}/gi, recipient.name)
+        .replace(/\{course\}/gi, recipient.course || '');
+}
 
 @Injectable()
 export class WhatsAppService {
+    private readonly logger = new Logger(WhatsAppService.name);
     private readonly bridgeUrl = (process.env.WHATSAPP_BRIDGE_URL || 'http://127.0.0.1:3101').replace(/\/+$/, '');
     private readonly bridgeToken = process.env.WHATSAPP_BRIDGE_TOKEN || process.env.JWT_SECRET || '';
+    private readonly bridgeOwner = process.env.ADMIN_SURFACE === '1';
+
+    constructor(private readonly prisma: PrismaService) {}
 
     async status() {
         return this.request('/internal/status');
@@ -32,6 +65,13 @@ export class WhatsAppService {
         });
     }
 
+    async sendDirectMessage(input: { phoneNumber: string; displayName?: string; text: string; consentConfirmed: true }) {
+        return this.request('/internal/direct-messages', {
+            method: 'POST',
+            body: JSON.stringify(input),
+        }, 30_000);
+    }
+
     async sendMedia(input: { chatJid: string; fileBase64: string; fileName: string; mimeType: string; caption: string }) {
         return this.request('/internal/media', {
             method: 'POST',
@@ -46,7 +86,276 @@ export class WhatsAppService {
         }, 30_000);
     }
 
+    async listCourses() {
+        return this.prisma.course.findMany({
+            where: { archivedAt: null },
+            orderBy: { titleEn: 'asc' },
+            select: { id: true, titleAr: true, titleEn: true },
+        });
+    }
+
+    async audienceRecipients(segment: AudienceSegment, courseId?: string): Promise<AudienceRecipient[]> {
+        if (segment === 'interested') {
+            const interests = await this.prisma.courseInterest.findMany({
+                where: {
+                    contactMethod: 'PHONE',
+                    status: { in: [CourseInterestStatus.PENDING, CourseInterestStatus.CONTACTED] },
+                    ...(courseId ? { courseId } : {}),
+                },
+                select: {
+                    id: true,
+                    contactValue: true,
+                    course: { select: { titleAr: true, titleEn: true } },
+                },
+                orderBy: { createdAt: 'desc' },
+                take: 500,
+            });
+            return this.uniqueRecipients(interests.map((interest) => ({
+                id: interest.id,
+                name: interest.contactValue,
+                phoneNumber: interest.contactValue,
+                course: interest.course.titleAr || interest.course.titleEn,
+            })));
+        }
+
+        const enrollments = await this.prisma.enrollment.findMany({
+            where: {
+                status: { in: [EnrollmentStatus.PENDING, EnrollmentStatus.APPROVED] },
+                ...(courseId ? { courseId } : {}),
+                student: { isActive: true, role: 'STUDENT' },
+            },
+            select: {
+                student: { select: { id: true, email: true, metadata: true } },
+                course: { select: { titleAr: true, titleEn: true } },
+            },
+            orderBy: { createdAt: 'desc' },
+            take: 1000,
+        });
+        return this.uniqueRecipients(enrollments.flatMap((enrollment) => {
+            const phone = metadataRecord(enrollment.student.metadata).phone;
+            if (typeof phone !== 'string') return [];
+            return [{
+                id: enrollment.student.id,
+                name: displayName(enrollment.student.metadata, enrollment.student.email),
+                phoneNumber: phone,
+                course: enrollment.course.titleAr || enrollment.course.titleEn,
+            }];
+        }));
+    }
+
+    async enqueueCampaign(input: {
+        segment: AudienceSegment;
+        courseId?: string;
+        recipientIds: string[];
+        text: string;
+    }) {
+        const recipients = await this.audienceRecipients(input.segment, input.courseId);
+        const selected = recipients.filter((recipient) => input.recipientIds.includes(recipient.id));
+        if (selected.length !== new Set(input.recipientIds).size) {
+            throw new BadRequestException('One or more selected WhatsApp recipients are no longer available');
+        }
+        const campaignId = randomUUID();
+        const unique = this.uniqueRecipients(selected);
+        const result = await this.prisma.whatsAppDelivery.createMany({
+            data: unique.map((recipient, index) => ({
+                dedupeKey: `campaign:${campaignId}:${index}`,
+                kind: 'CAMPAIGN',
+                recipientName: recipient.name,
+                phoneNumber: recipient.phoneNumber,
+                text: interpolateMessage(input.text.trim(), recipient),
+            })),
+        });
+        return { campaignId, queued: result.count, skippedDuplicates: selected.length - unique.length };
+    }
+
+    async listNotificationRecipients() {
+        return this.prisma.whatsAppRecipient.findMany({
+            orderBy: { createdAt: 'desc' },
+            select: { id: true, name: true, phoneNumber: true, receiptAlertsEnabled: true, consentConfirmedAt: true },
+        });
+    }
+
+    async addNotificationRecipient(input: {
+        name: string;
+        phoneNumber: string;
+        receiptAlertsEnabled: boolean;
+    }) {
+        const phoneNumber = normalizePhone(input.phoneNumber);
+        if (!phoneNumber) throw new BadRequestException('Enter a valid international phone number');
+        return this.prisma.whatsAppRecipient.upsert({
+            where: { phoneNumber },
+            create: {
+                name: input.name.trim(),
+                phoneNumber,
+                receiptAlertsEnabled: input.receiptAlertsEnabled,
+                consentConfirmedAt: new Date(),
+            },
+            update: {
+                name: input.name.trim(),
+                receiptAlertsEnabled: input.receiptAlertsEnabled,
+                consentConfirmedAt: new Date(),
+            },
+            select: { id: true, name: true, phoneNumber: true, receiptAlertsEnabled: true, consentConfirmedAt: true },
+        });
+    }
+
+    async updateNotificationRecipient(id: string, input: { name?: string; receiptAlertsEnabled?: boolean }) {
+        const result = await this.prisma.whatsAppRecipient.updateMany({
+            where: { id },
+            data: {
+                ...(input.name !== undefined ? { name: input.name.trim() } : {}),
+                ...(input.receiptAlertsEnabled !== undefined ? { receiptAlertsEnabled: input.receiptAlertsEnabled } : {}),
+            },
+        });
+        if (result.count !== 1) throw new NotFoundException('WhatsApp notification recipient not found');
+        return this.prisma.whatsAppRecipient.findUniqueOrThrow({
+            where: { id },
+            select: { id: true, name: true, phoneNumber: true, receiptAlertsEnabled: true, consentConfirmedAt: true },
+        });
+    }
+
+    async removeNotificationRecipient(id: string) {
+        const result = await this.prisma.whatsAppRecipient.deleteMany({ where: { id } });
+        if (result.count !== 1) throw new NotFoundException('WhatsApp notification recipient not found');
+        return { ok: true };
+    }
+
+    async listDeliveries() {
+        return this.prisma.whatsAppDelivery.findMany({
+            orderBy: { createdAt: 'desc' },
+            take: 50,
+            select: {
+                id: true,
+                kind: true,
+                recipientName: true,
+                phoneNumber: true,
+                status: true,
+                attempts: true,
+                lastError: true,
+                sentAt: true,
+                createdAt: true,
+            },
+        });
+    }
+
+    async retryDelivery(id: string) {
+        const result = await this.prisma.whatsAppDelivery.updateMany({
+            where: { id, status: 'FAILED' },
+            data: {
+                status: 'PENDING',
+                attempts: 0,
+                nextAttemptAt: new Date(),
+                claimedAt: null,
+                lastError: null,
+            },
+        });
+        if (result.count !== 1) throw new NotFoundException('Failed WhatsApp delivery not found');
+        return { ok: true };
+    }
+
+    async enqueueReceiptAlerts(enrollmentId: string, receiptUrl: string) {
+        const [enrollment, recipients] = await Promise.all([
+            this.prisma.enrollment.findUnique({
+                where: { id: enrollmentId },
+                select: {
+                    student: { select: { email: true, language: true, metadata: true } },
+                    course: { select: { titleAr: true, titleEn: true } },
+                },
+            }),
+            this.prisma.whatsAppRecipient.findMany({
+                where: { receiptAlertsEnabled: true },
+                select: { id: true, name: true, phoneNumber: true },
+            }),
+        ]);
+        if (!enrollment || recipients.length === 0) return 0;
+        const studentName = displayName(enrollment.student.metadata, enrollment.student.email);
+        const courseName = enrollment.course.titleAr || enrollment.course.titleEn;
+        const text = enrollment.student.language === 'ar'
+            ? `إشعار تسجيل جديد\nالطالب: ${studentName}\nالدورة: ${courseName}\nتم استلام إيصال الدفع، وهو بانتظار المراجعة.`
+            : `New course registration\nStudent: ${studentName}\nCourse: ${courseName}\nA payment receipt was submitted and is awaiting review.`;
+        const receiptHash = createHash('sha256').update(receiptUrl).digest('hex');
+        const result = await this.prisma.whatsAppDelivery.createMany({
+            data: recipients.flatMap((recipient) => {
+                const phoneNumber = normalizePhone(recipient.phoneNumber);
+                if (!phoneNumber) return [];
+                return [{
+                    dedupeKey: `receipt:${enrollmentId}:${receiptHash}:${recipient.id}`,
+                    kind: 'RECEIPT_ALERT',
+                    recipientName: recipient.name,
+                    phoneNumber,
+                    text,
+                }];
+            }),
+            skipDuplicates: true,
+        });
+        return result.count;
+    }
+
+    @Cron(CronExpression.EVERY_5_SECONDS)
+    async processNextDelivery() {
+        if (!this.bridgeOwner) return;
+        const now = new Date();
+        const staleClaim = new Date(now.getTime() - 2 * 60_000);
+        const delivery = await this.prisma.whatsAppDelivery.findFirst({
+            where: {
+                OR: [
+                    { status: 'PENDING', nextAttemptAt: { lte: now } },
+                    { status: 'PROCESSING', claimedAt: { lt: staleClaim } },
+                ],
+            },
+            orderBy: { createdAt: 'asc' },
+        });
+        if (!delivery) return;
+        const claimed = await this.prisma.whatsAppDelivery.updateMany({
+            where: { id: delivery.id, status: delivery.status, claimedAt: delivery.claimedAt },
+            data: { status: 'PROCESSING', claimedAt: now },
+        });
+        if (claimed.count !== 1) return;
+
+        try {
+            await this.sendDirectMessage({
+                phoneNumber: delivery.phoneNumber,
+                displayName: delivery.recipientName,
+                text: delivery.text,
+                consentConfirmed: true,
+            });
+            await this.prisma.whatsAppDelivery.update({
+                where: { id: delivery.id },
+                data: { status: 'SENT', sentAt: new Date(), claimedAt: null, lastError: null },
+            });
+        } catch (error) {
+            const attempts = delivery.attempts + 1;
+            const failed = attempts >= 5;
+            const message = error instanceof Error ? error.message.slice(0, 500) : 'Unknown WhatsApp delivery error';
+            await this.prisma.whatsAppDelivery.update({
+                where: { id: delivery.id },
+                data: {
+                    status: failed ? 'FAILED' : 'PENDING',
+                    attempts,
+                    nextAttemptAt: new Date(Date.now() + Math.min(60 * 2 ** (attempts - 1), 3600) * 1000),
+                    claimedAt: null,
+                    lastError: message,
+                },
+            });
+            this.logger.warn(`WhatsApp delivery ${delivery.id} ${failed ? 'failed permanently' : 'will retry'} (attempt ${attempts}).`);
+        }
+    }
+
+    private uniqueRecipients(recipients: AudienceRecipient[]): AudienceRecipient[] {
+        const byPhone = new Map<string, AudienceRecipient>();
+        for (const recipient of recipients) {
+            const phoneNumber = normalizePhone(recipient.phoneNumber);
+            if (phoneNumber && !byPhone.has(phoneNumber)) {
+                byPhone.set(phoneNumber, { ...recipient, phoneNumber });
+            }
+        }
+        return [...byPhone.values()];
+    }
+
     private async request(path: string, init: RequestInit = {}, timeoutMs = 15_000): Promise<unknown> {
+        if (!this.bridgeOwner) {
+            throw new ServiceUnavailableException('WhatsApp is available only through the admin API');
+        }
         if (!this.bridgeToken) {
             throw new ServiceUnavailableException('WhatsApp bridge authentication is not configured');
         }

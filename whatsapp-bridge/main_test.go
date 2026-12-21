@@ -14,6 +14,7 @@ func TestValidJID(t *testing.T) {
 	for _, jid := range []string{
 		"15551234567@s.whatsapp.net",
 		"120363000000000000@g.us",
+		"1234567890@lid",
 	} {
 		if !validJID(jid) {
 			t.Errorf("expected valid JID %q", jid)
@@ -50,6 +51,22 @@ func TestValidPhoneNumber(t *testing.T) {
 	} {
 		if validPhoneNumber(phone) {
 			t.Errorf("expected invalid international phone number %q", phone)
+		}
+	}
+}
+
+func TestDirectJIDRequiresInternationalPhoneNumber(t *testing.T) {
+	jid, ok := directJID("+966512345678")
+	if !ok {
+		t.Fatal("directJID rejected a valid international phone number")
+	}
+	if got, want := jid.String(), "966512345678@s.whatsapp.net"; got != want {
+		t.Fatalf("directJID() = %q, want %q", got, want)
+	}
+
+	for _, phone := range []string{"966512345678", "+0123456789", "+1234567"} {
+		if _, ok := directJID(phone); ok {
+			t.Errorf("directJID accepted invalid international phone number %q", phone)
 		}
 	}
 }

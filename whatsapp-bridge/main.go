@@ -46,12 +46,25 @@ type message struct {
 	IsGroup    bool      `json:"isGroup"`
 }
 
+func (b *bridge) saveContact(chatJID, displayName string) error {
+	_, err := b.history.Exec(`INSERT INTO contacts(chat_jid, display_name) VALUES(?, ?)
+		ON CONFLICT(chat_jid) DO UPDATE SET display_name = excluded.display_name`, chatJID, displayName)
+	return err
+}
+
 type chat struct {
 	JID      string    `json:"jid"`
 	Name     string    `json:"name"`
 	LastText string    `json:"lastText"`
 	LastAt   time.Time `json:"lastAt"`
 	IsGroup  bool      `json:"isGroup"`
+}
+
+func directJID(phoneNumber string) (types.JID, bool) {
+	if !strings.HasPrefix(phoneNumber, "+") || !validPhoneNumber(phoneNumber) {
+		return types.JID{}, false
+	}
+	return types.NewJID(strings.TrimPrefix(phoneNumber, "+"), types.DefaultUserServer), true
 }
 
 type bridge struct {
@@ -139,6 +152,14 @@ func run() error {
 		_ = container.Close()
 		return fmt.Errorf("index WhatsApp history: %w", err)
 	}
+	if _, err = history.Exec(`CREATE TABLE IF NOT EXISTS contacts (
+		chat_jid TEXT PRIMARY KEY,
+		display_name TEXT NOT NULL DEFAULT ''
+	)`); err != nil {
+		_ = history.Close()
+		_ = container.Close()
+		return fmt.Errorf("initialize WhatsApp contacts: %w", err)
+	}
 	_ = os.Chmod(filepath.Join(dataDir, "history.db"), 0600)
 
 	key := sha256.Sum256([]byte(jwtSecret))
@@ -170,6 +191,7 @@ func run() error {
 	mux.HandleFunc("GET /internal/chats", b.authorize(b.chats))
 	mux.HandleFunc("GET /internal/chats/{jid}/messages", b.authorize(b.messages))
 	mux.HandleFunc("POST /internal/messages", b.authorize(b.sendText))
+	mux.HandleFunc("POST /internal/direct-messages", b.authorize(b.sendDirectMessage))
 	mux.HandleFunc("POST /internal/media", b.authorize(b.sendMedia))
 	mux.HandleFunc("POST /internal/group-participants", b.authorize(b.addGroupParticipants))
 
@@ -268,14 +290,17 @@ func (b *bridge) logout(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (b *bridge) chats(w http.ResponseWriter, _ *http.Request) {
-	rows, err := b.history.Query(`SELECT chat_jid, sender_name, body_enc, timestamp_ms, is_group
+	rows, err := b.history.Query(`SELECT latest.chat_jid,
+		COALESCE(NULLIF(contacts.display_name, ''), latest.sender_name, latest.chat_jid),
+		latest.body_enc, latest.timestamp_ms, latest.is_group
 		FROM (
 			SELECT chat_jid, sender_name, body_enc, timestamp_ms, is_group,
 				ROW_NUMBER() OVER (PARTITION BY chat_jid ORDER BY timestamp_ms DESC, id DESC) AS position
 			FROM messages
-		)
-		WHERE position = 1
-		ORDER BY timestamp_ms DESC LIMIT 200`)
+		) AS latest
+		LEFT JOIN contacts ON contacts.chat_jid = latest.chat_jid
+		WHERE latest.position = 1
+		ORDER BY latest.timestamp_ms DESC LIMIT 200`)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, apiError{Message: "Could not load conversations"})
 		return
@@ -391,6 +416,75 @@ func (b *bridge) sendText(w http.ResponseWriter, r *http.Request) {
 	msg := message{
 		ID: response.ID, ChatJID: input.ChatJID, Sender: "me", SenderName: "LaxaLab",
 		Text: input.Text, Timestamp: time.Now().UTC(), FromMe: true, IsGroup: strings.HasSuffix(input.ChatJID, "@g.us"),
+	}
+	if err := b.storeMessage(msg); err != nil {
+		log.Printf("persist outgoing WhatsApp message: %v", err)
+	}
+	writeJSON(w, http.StatusAccepted, msg)
+}
+
+func (b *bridge) sendDirectMessage(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		PhoneNumber      string `json:"phoneNumber"`
+		DisplayName      string `json:"displayName"`
+		Text             string `json:"text"`
+		ConsentConfirmed bool   `json:"consentConfirmed"`
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 16*1024)
+	if err := json.NewDecoder(r.Body).Decode(&input); err != nil ||
+		!validPhoneNumber(input.PhoneNumber) || !strings.HasPrefix(input.PhoneNumber, "+") ||
+		strings.TrimSpace(input.Text) == "" || utf8.RuneCountInString(input.Text) > 4096 ||
+		utf8.RuneCountInString(input.DisplayName) > 80 || !input.ConsentConfirmed {
+		writeJSON(w, http.StatusBadRequest, apiError{Message: "A valid international phone number, opted-in recipient, and message are required"})
+		return
+	}
+	if !b.client.IsConnected() {
+		writeJSON(w, http.StatusServiceUnavailable, apiError{Message: "WhatsApp is not connected"})
+		return
+	}
+
+	lookupContext, cancelLookup := context.WithTimeout(b.ctx, 15*time.Second)
+	recipients, err := b.client.IsOnWhatsApp(lookupContext, []string{input.PhoneNumber})
+	cancelLookup()
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, apiError{Message: "Could not verify the WhatsApp recipient"})
+		return
+	}
+	if len(recipients) != 1 || !recipients[0].IsIn {
+		writeJSON(w, http.StatusUnprocessableEntity, apiError{Message: "This phone number is not registered on WhatsApp"})
+		return
+	}
+
+	to, ok := directJID(input.PhoneNumber)
+	if !ok {
+		writeJSON(w, http.StatusBadRequest, apiError{Message: "Invalid international phone number"})
+		return
+	}
+	if resolved := recipients[0].JID; validJID(resolved.String()) && resolved.Server != types.GroupServer {
+		to = resolved
+	}
+	sendContext, cancelSend := context.WithTimeout(b.ctx, 20*time.Second)
+	defer cancelSend()
+	response, err := b.client.SendMessage(sendContext, to, &waProto.Message{Conversation: proto.String(strings.TrimSpace(input.Text))})
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, apiError{Message: "WhatsApp could not send the message"})
+		return
+	}
+
+	chatJID := response.Chat.String()
+	if !validJID(chatJID) {
+		chatJID = to.String()
+	}
+	displayName := strings.TrimSpace(input.DisplayName)
+	if displayName == "" {
+		displayName = strings.TrimPrefix(input.PhoneNumber, "+")
+	}
+	if err := b.saveContact(chatJID, displayName); err != nil {
+		log.Printf("persist WhatsApp contact name: %v", err)
+	}
+	msg := message{
+		ID: response.ID, ChatJID: chatJID, Sender: "me", SenderName: "LaxaLab",
+		Text: strings.TrimSpace(input.Text), Timestamp: time.Now().UTC(), FromMe: true,
 	}
 	if err := b.storeMessage(msg); err != nil {
 		log.Printf("persist outgoing WhatsApp message: %v", err)
@@ -875,7 +969,7 @@ func validJID(jid string) bool {
 	if len(jid) > 128 || strings.ContainsAny(jid, "\r\n/\\") {
 		return false
 	}
-	if !strings.HasSuffix(jid, "@s.whatsapp.net") && !strings.HasSuffix(jid, "@g.us") {
+	if !strings.HasSuffix(jid, "@s.whatsapp.net") && !strings.HasSuffix(jid, "@g.us") && !strings.HasSuffix(jid, "@lid") {
 		return false
 	}
 	_, err := types.ParseJID(jid)

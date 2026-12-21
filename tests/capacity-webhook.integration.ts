@@ -56,6 +56,8 @@ function makeEnrollmentsService() {
     { notify: async () => ({ id: 'n1' }) } as any,
     { getOrCreateRoomForOpening: async () => ({ id: 'room' }), syncRoomMembers: async () => undefined } as any,
     {} as any,
+    {} as any,
+    { enqueueReceiptAlerts: async () => 0 } as any,
   );
 }
 

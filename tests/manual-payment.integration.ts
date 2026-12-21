@@ -57,6 +57,8 @@ async function main() {
           notifications as any,
           { getOrCreateRoomForOpening: async () => ({ id: 'room' }), syncRoomMembers: async () => undefined } as any,
           finance,
+          {} as any,
+          { enqueueReceiptAlerts: async () => 0 } as any,
         );
         const payments = new PaymentsService(scopedPrisma, notifications as any, email as any, { logAction: async (action: string, ip?: string, userId?: string) => { await tx.auditLog.create({ data: { action, ipAddress: ip, userId } }); } } as any, { getOrCreateRoomForOpening: async () => ({ id: 'room' }), syncRoomMembers: async () => undefined } as any, finance);
 

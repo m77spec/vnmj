@@ -61,6 +61,46 @@ be set in the shell before each build. Do not copy Render API secrets into
 Cloudflare: the browser frontends only need the public API URLs; private
 integration secrets remain on the API services.
 
+### Automatic VPS production deployment
+
+The GitHub Actions workflow `.github/workflows/deploy-production.yml` deploys
+application changes pushed to `render-deploy` to the VPS only. It tests the
+backend and frontend, builds and caches versioned Docker images for both APIs
+and both frontends, then updates the running Docker Compose release. Each
+service is health-checked; if a check fails, all four application services are
+restored to their previous images. PostgreSQL, Redis, uploads, Nginx, and the
+Cloudflare Tunnel are not replaced by this workflow.
+
+The VPS deployment script targets the existing release at
+`/home/laxalab/vps-release-20261221-1503` and its `backend`, `backend-admin`,
+`frontend-learner`, and `frontend-admin` Compose services. Keep that release
+and service layout in sync if the VPS is migrated to a different Compose
+project.
+
+Configure these values once under **GitHub → Settings → Secrets and variables
+→ Actions → New repository secret**; never put them in the repository or chat:
+
+| Secret | Purpose |
+|---|---|
+| `VPS_HOST` | VPS hostname or IP address. |
+| `VPS_USER` | SSH deployment account with Docker Compose access. |
+| `VPS_SSH_PRIVATE_KEY` | Dedicated Ed25519 key for GitHub Actions. |
+| `VPS_KNOWN_HOSTS` | Verified SSH host-key line for the VPS. Obtain it from the provider console; do not trust an unverified `ssh-keyscan` result. |
+| `GHCR_READ_TOKEN` | GitHub token with read-only `read:packages` access, used on the VPS to pull the private backend and frontend images. |
+
+`VPS_PORT` is optional and defaults to `22`. Also allow the repository's
+`GITHUB_TOKEN` to publish packages (Actions job permission `packages: write`).
+Generate a dedicated SSH key pair locally (`ssh-keygen -t ed25519`), add only
+its public key to the deployment user's `authorized_keys` using the VPS
+provider console if necessary, and save the private key as
+`VPS_SSH_PRIVATE_KEY`. The deployment user must be allowed to run Docker
+Compose without an interactive password.
+After adding the secrets, push a code change to `render-deploy` or start
+**Actions → Production deployment → Run workflow** on that branch. Each run
+shows separate checks and deploy results; failed checks stop production
+deployment. Local uncommitted edits are not deployed until they are committed
+and pushed to this branch.
+
 ## Target 1: Render (free evaluation)
 
 The root [render.yaml](./render.yaml) Blueprint describes six resources:

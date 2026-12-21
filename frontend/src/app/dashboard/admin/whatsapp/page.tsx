@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import Image from 'next/image';
 import { api, getErrorMessage } from '@/lib/api';
 import { useI18n } from '@/lib/i18n-context';
 import { useTheme } from '@/lib/theme-context';
@@ -9,6 +10,7 @@ import {
     AlertTriangle, Check, Loader, MessageCircle, Megaphone, Paperclip, RefreshCw, Send, Smartphone, Unplug, UserPlus, Users, X,
 } from 'lucide-react';
 import { PageHeader } from '../components';
+import { WhatsAppOperations } from './WhatsAppOperations';
 
 type ConnectionState = 'starting' | 'awaiting_qr' | 'connecting' | 'connected' | 'disconnected' | 'logged_out' | 'error';
 
@@ -55,6 +57,12 @@ export default function WhatsAppAdminPage() {
     const [search, setSearch] = useState('');
     const [draft, setDraft] = useState('');
     const [attachment, setAttachment] = useState<File | null>(null);
+    const [directDialogOpen, setDirectDialogOpen] = useState(false);
+    const [directPhone, setDirectPhone] = useState('');
+    const [directName, setDirectName] = useState('');
+    const [directText, setDirectText] = useState('');
+    const [directConsent, setDirectConsent] = useState(false);
+    const [directSending, setDirectSending] = useState(false);
     const [bulkDialogOpen, setBulkDialogOpen] = useState(false);
     const [bulkRecipients, setBulkRecipients] = useState<string[]>([]);
     const [bulkText, setBulkText] = useState('');
@@ -70,53 +78,103 @@ export default function WhatsAppAdminPage() {
     const [sending, setSending] = useState(false);
     const [working, setWorking] = useState(false);
     const [loadError, setLoadError] = useState('');
+    const overviewRequestId = useRef(0);
+    const messagesRequestId = useRef(0);
 
     const loadOverview = useCallback(async (silent = false) => {
+        const requestId = ++overviewRequestId.current;
         try {
-            const [statusResponse, chatsResponse] = await Promise.all([
+            const [statusResult, chatsResult] = await Promise.allSettled([
                 api.get<WhatsAppStatus>(`${API}/status`),
                 api.get<WhatsAppChat[]>(`${API}/chats`),
             ]);
-            setStatus(statusResponse.data);
-            setChats(Array.isArray(chatsResponse.data) ? chatsResponse.data : []);
-            setLoadError('');
+            if (requestId === overviewRequestId.current) {
+                const errors: string[] = [];
+                if (statusResult.status === 'fulfilled') {
+                    setStatus(statusResult.value.data);
+                } else {
+                    errors.push(getErrorMessage(statusResult.reason) || t('whatsapp.load_failed'));
+                }
+                if (chatsResult.status === 'fulfilled') {
+                    setChats(Array.isArray(chatsResult.value.data) ? chatsResult.value.data : []);
+                } else {
+                    errors.push(getErrorMessage(chatsResult.reason) || t('whatsapp.load_failed'));
+                }
+                const message = errors.join(' ');
+                setLoadError(message);
+                if (message && !silent) toast.error(message);
+            }
         } catch (error) {
-            const message = getErrorMessage(error) || t('whatsapp.load_failed');
-            setLoadError(message);
-            if (!silent) toast.error(message);
+            if (requestId === overviewRequestId.current) {
+                const message = getErrorMessage(error) || t('whatsapp.load_failed');
+                setLoadError(message);
+                if (!silent) toast.error(message);
+            }
         } finally {
-            setLoading(false);
+            if (requestId === overviewRequestId.current) setLoading(false);
         }
     }, [t]);
 
     const loadMessages = useCallback(async (jid: string, silent = false) => {
+        const requestId = ++messagesRequestId.current;
         if (!jid) {
-            setMessages([]);
+            if (requestId === messagesRequestId.current) {
+                setMessages([]);
+                setMessagesLoading(false);
+            }
             return;
         }
         try {
             if (!silent) setMessagesLoading(true);
             const response = await api.get<WhatsAppMessage[]>(`${API}/chats/${encodeURIComponent(jid)}/messages`);
-            setMessages(Array.isArray(response.data) ? response.data : []);
+            if (requestId === messagesRequestId.current) {
+                setMessages(Array.isArray(response.data) ? response.data : []);
+            }
         } catch (error) {
-            if (!silent) toast.error(getErrorMessage(error) || t('whatsapp.load_failed'));
+            if (requestId === messagesRequestId.current && !silent) {
+                toast.error(getErrorMessage(error) || t('whatsapp.load_failed'));
+            }
         } finally {
-            setMessagesLoading(false);
+            if (requestId === messagesRequestId.current) setMessagesLoading(false);
         }
     }, [t]);
 
     useEffect(() => {
-        void loadOverview();
-        const timer = window.setInterval(() => void loadOverview(true), 5000);
-        return () => window.clearInterval(timer);
+        let active = true;
+        let timer: number;
+        const poll = async (silent = false) => {
+            await loadOverview(silent);
+            if (active) timer = window.setTimeout(() => void poll(true), 5000);
+        };
+        timer = window.setTimeout(() => void poll(), 0);
+        return () => {
+            active = false;
+            window.clearTimeout(timer);
+            overviewRequestId.current += 1;
+        };
     }, [loadOverview]);
 
     useEffect(() => {
-        void loadMessages(selectedJid);
-        if (!selectedJid) return;
-        const timer = window.setInterval(() => void loadMessages(selectedJid, true), 4000);
-        return () => window.clearInterval(timer);
+        let active = true;
+        let timer: number;
+        const poll = async (silent = false) => {
+            await loadMessages(selectedJid, silent);
+            if (active && selectedJid) timer = window.setTimeout(() => void poll(true), 4000);
+        };
+        timer = window.setTimeout(() => void poll(), 0);
+        return () => {
+            active = false;
+            window.clearTimeout(timer);
+            messagesRequestId.current += 1;
+        };
     }, [loadMessages, selectedJid]);
+
+    const selectChat = (jid: string) => {
+        messagesRequestId.current += 1;
+        setMessages([]);
+        setMessagesLoading(Boolean(jid));
+        setSelectedJid(jid);
+    };
 
     const filteredChats = useMemo(() => {
         const query = search.trim().toLocaleLowerCase();
@@ -162,7 +220,7 @@ export default function WhatsAppAdminPage() {
         setWorking(true);
         try {
             await api.post(`${API}/logout`);
-            setSelectedJid('');
+            selectChat('');
             await loadOverview(true);
         } catch (error) {
             toast.error(getErrorMessage(error) || t('whatsapp.disconnect_failed'));
@@ -210,6 +268,36 @@ export default function WhatsAppAdminPage() {
         }
     };
 
+    const sendDirect = async (event: FormEvent) => {
+        event.preventDefault();
+        const phoneNumber = directPhone.trim().replace(/[()\s-]/g, '');
+        const text = directText.trim();
+        if (!/^\+[1-9]\d{7,14}$/.test(phoneNumber) || !text || !directConsent || directSending || !isConnected) return;
+        if (!window.confirm(`${t('whatsapp.direct_confirm')} ${phoneNumber}?`)) return;
+
+        setDirectSending(true);
+        try {
+            const response = await api.post<WhatsAppMessage>(`${API}/direct-messages`, {
+                phoneNumber,
+                displayName: directName.trim(),
+                text,
+                consentConfirmed: true,
+            });
+            setDirectDialogOpen(false);
+            setDirectPhone('');
+            setDirectName('');
+            setDirectText('');
+            setDirectConsent(false);
+            await loadOverview(true);
+            selectChat(response.data.chatJid);
+            toast.success(t('whatsapp.sent'));
+        } catch (error) {
+            toast.error(getErrorMessage(error) || t('whatsapp.send_failed'));
+        } finally {
+            setDirectSending(false);
+        }
+    };
+
     const sendBulk = async (event: FormEvent) => {
         event.preventDefault();
         const recipients = bulkRecipients.filter((jid) => chats.some((chat) => chat.jid === jid && !chat.isGroup));
@@ -219,25 +307,29 @@ export default function WhatsAppAdminPage() {
 
         setBulkSending(true);
         let sent = 0;
-        let failed = 0;
+        const failedRecipients: string[] = [];
         try {
             for (const [index, chatJid] of recipients.entries()) {
                 try {
                     await api.post(`${API}/messages`, { chatJid, text });
                     sent += 1;
                 } catch {
-                    failed += 1;
+                    failedRecipients.push(chatJid);
                 }
                 if (index < recipients.length - 1) {
                     await new Promise((resolve) => window.setTimeout(resolve, 3000));
                 }
             }
             if (sent > 0) toast.success(`${t('whatsapp.bulk_sent')} ${sent}/${recipients.length}`);
-            if (failed > 0) toast.error(`${t('whatsapp.bulk_failed')} ${failed}`);
-            setBulkRecipients([]);
-            setBulkText('');
-            setBulkConsent(false);
-            setBulkDialogOpen(false);
+            if (failedRecipients.length > 0) {
+                toast.error(`${t('whatsapp.bulk_failed')} ${failedRecipients.length}`);
+                setBulkRecipients(failedRecipients);
+            } else {
+                setBulkRecipients([]);
+                setBulkText('');
+                setBulkConsent(false);
+                setBulkDialogOpen(false);
+            }
             await loadOverview(true);
         } finally {
             setBulkSending(false);
@@ -345,9 +437,12 @@ export default function WhatsAppAdminPage() {
                 {status?.qrPng && !isConnected && (
                     <div className="flex flex-col items-center gap-3 bg-surface p-5 text-center">
                         <h3 className="font-black text-ink">{t('whatsapp.qr_title')}</h3>
-                        <img
+                        <Image
                             src={`data:image/png;base64,${status.qrPng}`}
                             alt={t('whatsapp.qr_title')}
+                            width={256}
+                            height={256}
+                            unoptimized
                             className="h-64 w-64 rounded-xl bg-white p-2 shadow-sm"
                         />
                         <p className="max-w-xl text-sm leading-6 text-ink-muted">{t('whatsapp.qr_steps')}</p>
@@ -366,6 +461,8 @@ export default function WhatsAppAdminPage() {
                 )}
             </section>
 
+            <WhatsAppOperations connected={Boolean(isConnected)} />
+
             {loadError && (
                 <div role="alert" className="rounded-xl border border-red-500/20 bg-red-500/5 p-3 text-sm text-red-700 dark:text-red-300">
                     {loadError}
@@ -377,6 +474,16 @@ export default function WhatsAppAdminPage() {
                     <div className="flex items-center gap-2 border-b border-line px-4 py-4">
                         <MessageCircle size={18} className="text-emerald-600 dark:text-emerald-300" />
                         <h2 className="flex-1 font-black text-ink">{t('whatsapp.chats')}</h2>
+                        <button
+                            type="button"
+                            onClick={() => setDirectDialogOpen(true)}
+                            disabled={!isConnected}
+                            aria-label={t('whatsapp.direct_open')}
+                            title={t('whatsapp.direct_open')}
+                            className="inline-flex items-center gap-1 rounded-lg border border-line px-2 py-2 text-xs font-bold text-ink-muted transition hover:bg-surface disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                            <UserPlus size={15} />
+                        </button>
                         <button
                             type="button"
                             onClick={() => setBulkDialogOpen(true)}
@@ -404,7 +511,7 @@ export default function WhatsAppAdminPage() {
                             <button
                                 key={chat.jid}
                                 type="button"
-                                onClick={() => setSelectedJid(chat.jid)}
+                                onClick={() => selectChat(chat.jid)}
                                 className={`flex w-full items-start gap-3 border-b border-line px-4 py-3 text-start transition ${selectedJid === chat.jid ? 'bg-brand-gold/10' : 'hover:bg-surface'}`}
                             >
                                 <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-emerald-500/10 font-black text-emerald-700 dark:text-emerald-300">
@@ -591,6 +698,101 @@ export default function WhatsAppAdminPage() {
                     )}
                 </div>
             </section>
+
+            {directDialogOpen && (
+                <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-4" role="presentation">
+                    <section
+                        role="dialog"
+                        aria-modal="true"
+                        aria-labelledby="whatsapp-direct-title"
+                        className="flex max-h-[90vh] w-full max-w-lg flex-col overflow-y-auto rounded-2xl border border-line bg-surface-raised shadow-2xl"
+                    >
+                        <header className="flex items-center gap-3 border-b border-line p-4">
+                            <UserPlus size={20} className="text-emerald-600" />
+                            <h2 id="whatsapp-direct-title" className="flex-1 font-black text-ink">{t('whatsapp.direct_title')}</h2>
+                            <button
+                                type="button"
+                                onClick={() => setDirectDialogOpen(false)}
+                                disabled={directSending}
+                                aria-label={t('whatsapp.close')}
+                                className="rounded-lg p-2 text-ink-muted hover:bg-surface disabled:opacity-50"
+                            >
+                                <X size={18} />
+                            </button>
+                        </header>
+                        <form onSubmit={sendDirect} className="flex flex-col gap-4 p-4">
+                            <p className="text-xs leading-5 text-ink-muted">{t('whatsapp.direct_hint')}</p>
+                            <label className="space-y-1.5 text-sm font-bold text-ink">
+                                <span>{t('whatsapp.direct_phone')}</span>
+                                <input
+                                    type="tel"
+                                    autoComplete="tel"
+                                    required
+                                    value={directPhone}
+                                    onChange={(event) => setDirectPhone(event.target.value)}
+                                    disabled={directSending}
+                                    placeholder={t('whatsapp.direct_phone_placeholder')}
+                                    dir="ltr"
+                                    className="w-full rounded-xl border border-line bg-surface px-3 py-2.5 text-sm font-normal text-ink outline-none focus:border-brand-gold"
+                                />
+                            </label>
+                            <label className="space-y-1.5 text-sm font-bold text-ink">
+                                <span>{t('whatsapp.direct_name')}</span>
+                                <input
+                                    type="text"
+                                    maxLength={80}
+                                    value={directName}
+                                    onChange={(event) => setDirectName(event.target.value)}
+                                    disabled={directSending}
+                                    placeholder={t('whatsapp.direct_name_placeholder')}
+                                    className="w-full rounded-xl border border-line bg-surface px-3 py-2.5 text-sm font-normal text-ink outline-none focus:border-brand-gold"
+                                />
+                            </label>
+                            <label className="space-y-1.5 text-sm font-bold text-ink">
+                                <span>{t('whatsapp.message_placeholder')}</span>
+                                <textarea
+                                    required
+                                    value={directText}
+                                    onChange={(event) => setDirectText(event.target.value)}
+                                    maxLength={4096}
+                                    rows={4}
+                                    disabled={directSending}
+                                    placeholder={t('whatsapp.message_placeholder')}
+                                    className="w-full rounded-xl border border-line bg-surface px-3 py-2.5 text-sm font-normal text-ink outline-none focus:border-brand-gold"
+                                />
+                            </label>
+                            <label className="flex items-start gap-2 text-xs leading-5 text-ink-muted">
+                                <input
+                                    type="checkbox"
+                                    checked={directConsent}
+                                    onChange={(event) => setDirectConsent(event.target.checked)}
+                                    disabled={directSending}
+                                    className="mt-1 accent-emerald-600"
+                                />
+                                <span>{t('whatsapp.direct_consent')}</span>
+                            </label>
+                            <div className="flex justify-end gap-2">
+                                <button
+                                    type="button"
+                                    onClick={() => setDirectDialogOpen(false)}
+                                    disabled={directSending}
+                                    className="rounded-xl border border-line px-4 py-2.5 text-sm font-bold text-ink-muted disabled:opacity-50"
+                                >
+                                    {t('whatsapp.cancel')}
+                                </button>
+                                <button
+                                    type="submit"
+                                    disabled={!isConnected || directSending || !directConsent || !directText.trim() || !/^\+[1-9]\d{7,14}$/.test(directPhone.trim().replace(/[()\s-]/g, ''))}
+                                    className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-50"
+                                >
+                                    {directSending ? <Loader size={16} className="animate-spin" /> : <Send size={16} />}
+                                    {directSending ? t('whatsapp.direct_sending') : t('whatsapp.send')}
+                                </button>
+                            </div>
+                        </form>
+                    </section>
+                </div>
+            )}
 
             {bulkDialogOpen && (
                 <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-4" role="presentation">

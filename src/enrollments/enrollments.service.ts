@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, ConflictException, BadRequestException, ForbiddenException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, ConflictException, BadRequestException, ForbiddenException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { EnrollmentStatus, CourseOpeningStatus, DeliveryMode, Role, PaymentStatus, Prisma } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
@@ -9,6 +9,7 @@ import { removePrivateUpload, resolvePrivateUpload } from '../common/private-upl
 import { claimSeat, releaseSeat, assertOpeningEligible, CapacityConflictException } from '../common/opening-seats';
 import { Classroom, ClassroomBatch, ClassroomSessionRow, resolveClassroom } from '../common/classroom';
 import { PaymentReceiptsService } from '../receipts/payment-receipts.service';
+import { WhatsAppService } from '../whatsapp/whatsapp.service';
 
 /**
  * One roster row shape, shared by the per-course and per-opening views. Both
@@ -54,6 +55,8 @@ const ROSTER_SELECT = {
 
 @Injectable()
 export class EnrollmentsService {
+    private readonly logger = new Logger(EnrollmentsService.name);
+
     constructor(
         private prisma: PrismaService,
         private audit: AuditService,
@@ -61,6 +64,7 @@ export class EnrollmentsService {
         private chatService: ChatService,
         private finance: FinanceService,
         private receipts: PaymentReceiptsService,
+        private readonly whatsapp: WhatsAppService,
     ) { }
 
     private async resolveOpening(courseId: string, openingId?: string) {
@@ -489,7 +493,7 @@ export class EnrollmentsService {
             couponId = result.id;
         }
 
-        return this.prisma.$transaction(async (tx) => {
+        const enrollment = await this.prisma.$transaction(async (tx) => {
             if (gatewayId) {
                 const gateway = await tx.paymentGateway.findUnique({ where: { id: gatewayId } });
                 if (!gateway || !gateway.isActive) {
@@ -587,6 +591,16 @@ export class EnrollmentsService {
 
             return existing;
         });
+
+        try {
+            await this.whatsapp.enqueueReceiptAlerts(enrollment.id, receiptUrl);
+        } catch (error) {
+            this.logger.error(
+                `Could not queue WhatsApp receipt alerts for enrollment ${enrollment.id}.`,
+                error instanceof Error ? error.stack : undefined,
+            );
+        }
+        return enrollment;
     }
 
     async reserveSeat(courseId: string, studentId: string, ipAddress?: string) {
