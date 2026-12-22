@@ -1,6 +1,7 @@
 import {
-    ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsBoolean, IsIn, IsOptional, IsString, Matches, MaxLength, MinLength,
+    ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsBoolean, IsIn, IsNumber, IsOptional, IsString, Matches, MaxLength, Min, Max, MinLength, ValidateNested,
 } from 'class-validator';
+import { Type } from 'class-transformer';
 import { ApiProperty } from '@nestjs/swagger';
 
 export class AddWhatsAppRecipientDto {
@@ -52,16 +53,50 @@ export class WhatsAppAudienceQueryDto {
     courseId?: string;
 }
 
+export class WhatsAppManualRecipientDto {
+    @ApiProperty({ description: 'Recipient phone number in E.164 format' })
+    @IsString()
+    @Matches(/^\+?[1-9]\d{7,14}$/)
+    phoneNumber!: string;
+
+    @ApiProperty({ required: false, description: 'Recipient name used by {name}' })
+    @IsOptional()
+    @IsString()
+    @MaxLength(80)
+    name?: string;
+
+    @ApiProperty({ required: false, description: 'Course name used by {course}' })
+    @IsOptional()
+    @IsString()
+    @MaxLength(120)
+    course?: string;
+}
+
 export class SendWhatsAppCampaignDto extends WhatsAppAudienceQueryDto {
-    @ApiProperty({ description: 'Audience record IDs from the selected course and segment' })
+    @ApiProperty({ required: false, description: 'Audience record IDs from the selected course and segment' })
+    @IsOptional()
     @IsArray()
-    @ArrayMinSize(1)
     @ArrayMaxSize(50)
     @ArrayUnique()
     @IsString({ each: true })
-    recipientIds!: string[];
+    recipientIds?: string[];
 
-    @ApiProperty({ description: 'Message text; supports {name} and {course} placeholders' })
+    @ApiProperty({ required: false, description: 'One-off recipients entered by the administrator' })
+    @IsOptional()
+    @IsArray()
+    @ArrayMaxSize(100)
+    @ValidateNested({ each: true })
+    @Type(() => WhatsAppManualRecipientDto)
+    manualRecipients?: WhatsAppManualRecipientDto[];
+
+    @ApiProperty({ description: 'Seconds to wait between deliveries', minimum: 5, maximum: 3600, default: 30 })
+    @IsOptional()
+    @IsNumber()
+    @Min(5)
+    @Max(3600)
+    delaySeconds?: number;
+
+    @ApiProperty({ description: 'Message text; supports {name}, {course}, and {phone} placeholders' })
     @IsString()
     @MinLength(1)
     @MaxLength(4096)

@@ -7,7 +7,7 @@ import { useI18n } from '@/lib/i18n-context';
 import { useTheme } from '@/lib/theme-context';
 import toast from 'react-hot-toast';
 import {
-    AlertTriangle, Check, Loader, MessageCircle, Megaphone, Paperclip, RefreshCw, Send, Smartphone, Unplug, UserPlus, Users, X,
+    AlertTriangle, Bell, Check, Clock3, Loader, MessageCircle, Megaphone, Paperclip, RefreshCw, Send, Smartphone, Unplug, UserPlus, Users, X,
 } from 'lucide-react';
 import { PageHeader } from '../components';
 import { WhatsAppOperations } from './WhatsAppOperations';
@@ -66,6 +66,7 @@ export default function WhatsAppAdminPage() {
     const [bulkDialogOpen, setBulkDialogOpen] = useState(false);
     const [bulkRecipients, setBulkRecipients] = useState<string[]>([]);
     const [bulkText, setBulkText] = useState('');
+    const [bulkDelay, setBulkDelay] = useState(30);
     const [bulkConsent, setBulkConsent] = useState(false);
     const [bulkSending, setBulkSending] = useState(false);
     const [groupPanelOpen, setGroupPanelOpen] = useState(false);
@@ -271,7 +272,9 @@ export default function WhatsAppAdminPage() {
     const sendDirect = async (event: FormEvent) => {
         event.preventDefault();
         const phoneNumber = directPhone.trim().replace(/[()\s-]/g, '');
-        const text = directText.trim();
+        const text = directText.trim()
+            .replace(/\{name\}/gi, directName.trim())
+            .replace(/\{phone\}/gi, phoneNumber);
         if (!/^\+[1-9]\d{7,14}$/.test(phoneNumber) || !text || !directConsent || directSending || !isConnected) return;
         if (!window.confirm(`${t('whatsapp.direct_confirm')} ${phoneNumber}?`)) return;
 
@@ -311,13 +314,18 @@ export default function WhatsAppAdminPage() {
         try {
             for (const [index, chatJid] of recipients.entries()) {
                 try {
-                    await api.post(`${API}/messages`, { chatJid, text });
+                    const chat = chats.find((item) => item.jid === chatJid);
+                    const phone = chatJid.split('@')[0].replace(/[^0-9]/g, '');
+                    const personalizedText = text
+                        .replace(/\{name\}/gi, chat?.name?.trim() || '')
+                        .replace(/\{phone\}/gi, phone ? `+${phone}` : '');
+                    await api.post(`${API}/messages`, { chatJid, text: personalizedText });
                     sent += 1;
                 } catch {
                     failedRecipients.push(chatJid);
                 }
                 if (index < recipients.length - 1) {
-                    await new Promise((resolve) => window.setTimeout(resolve, 3000));
+                    await new Promise((resolve) => window.setTimeout(resolve, bulkDelay * 1000));
                 }
             }
             if (sent > 0) toast.success(`${t('whatsapp.bulk_sent')} ${sent}/${recipients.length}`);
@@ -380,6 +388,24 @@ export default function WhatsAppAdminPage() {
     return (
         <div className="space-y-6 animate-fade-in">
             <PageHeader title={t('whatsapp.title')} subtitle={t('whatsapp.subtitle')} />
+
+            <nav aria-label={t('whatsapp.quick_navigation')} className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                {[
+                    { href: '#whatsapp-campaigns', icon: Megaphone, label: t('whatsapp.campaign_title') },
+                    { href: '#whatsapp-receipt-alerts', icon: Bell, label: t('whatsapp.receipt_alerts_title') },
+                    { href: '#whatsapp-delivery-status', icon: Clock3, label: t('whatsapp.delivery_title') },
+                    { href: '#whatsapp-chats', icon: MessageCircle, label: t('whatsapp.chats') },
+                ].map(({ href, icon: Icon, label }) => (
+                    <a
+                        key={href}
+                        href={href}
+                        className="flex min-h-12 items-center gap-3 rounded-xl border border-line bg-surface-raised px-4 py-3 text-sm font-bold text-ink shadow-sm transition hover:border-brand-gold hover:bg-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-gold"
+                    >
+                        <Icon size={18} className="shrink-0 text-emerald-600 dark:text-emerald-300" />
+                        <span>{label}</span>
+                    </a>
+                ))}
+            </nav>
 
             <div className="flex flex-col gap-4 rounded-2xl border border-amber-300/70 bg-amber-50 p-4 text-amber-950 dark:border-amber-400/20 dark:bg-amber-500/10 dark:text-amber-100 sm:flex-row sm:items-start">
                 <AlertTriangle className="mt-0.5 shrink-0 text-amber-600 dark:text-amber-300" size={20} />
@@ -469,7 +495,7 @@ export default function WhatsAppAdminPage() {
                 </div>
             )}
 
-            <section className="grid min-h-[560px] overflow-hidden rounded-2xl border border-line bg-surface-raised shadow-sm lg:grid-cols-[320px_1fr]">
+            <section id="whatsapp-chats" className="scroll-mt-24 grid min-h-[560px] overflow-hidden rounded-2xl border border-line bg-surface-raised shadow-sm lg:grid-cols-[320px_1fr]">
                 <aside className="flex min-h-[260px] flex-col border-b border-line lg:border-b-0 lg:border-e">
                     <div className="flex items-center gap-2 border-b border-line px-4 py-4">
                         <MessageCircle size={18} className="text-emerald-600 dark:text-emerald-300" />
@@ -850,6 +876,22 @@ export default function WhatsAppAdminPage() {
                                 placeholder={t('whatsapp.message_placeholder')}
                                 className="w-full rounded-xl border border-line bg-surface px-3 py-2.5 text-sm text-ink outline-none focus:border-brand-gold"
                             />
+                            <p className="text-xs text-ink-muted">{t('whatsapp.bulk_placeholders')}</p>
+                            <label className="space-y-1.5 text-sm font-bold text-ink">
+                                <span>{t('whatsapp.bulk_delay')}</span>
+                                <div className="flex items-center gap-2">
+                                    <input
+                                        type="number"
+                                        min={5}
+                                        max={3600}
+                                        value={bulkDelay}
+                                        onChange={(event) => setBulkDelay(Math.min(3600, Math.max(5, Number(event.target.value) || 5)))}
+                                        disabled={bulkSending}
+                                        className="w-28 rounded-xl border border-line bg-surface px-3 py-2 text-sm font-normal text-ink outline-none focus:border-brand-gold"
+                                    />
+                                    <span className="text-xs font-normal text-ink-muted">{t('whatsapp.campaign_delay_seconds')}</span>
+                                </div>
+                            </label>
                             <label className="flex items-start gap-2 text-xs leading-5 text-ink-muted">
                                 <input
                                     type="checkbox"

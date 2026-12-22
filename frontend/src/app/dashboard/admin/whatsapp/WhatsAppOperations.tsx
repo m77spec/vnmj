@@ -52,6 +52,8 @@ export function WhatsAppOperations({ connected }: { connected: boolean }) {
     const [audience, setAudience] = useState<AudienceRecipient[]>([]);
     const [selectedIds, setSelectedIds] = useState<string[]>([]);
     const [campaignText, setCampaignText] = useState('');
+    const [manualRecipientsText, setManualRecipientsText] = useState('');
+    const [campaignDelay, setCampaignDelay] = useState(30);
     const [campaignConsent, setCampaignConsent] = useState(false);
     const [campaignLoading, setCampaignLoading] = useState(false);
     const [campaignSending, setCampaignSending] = useState(false);
@@ -174,20 +176,32 @@ export function WhatsAppOperations({ connected }: { connected: boolean }) {
 
     const sendCampaign = async (event: FormEvent) => {
         event.preventDefault();
-        if (!connected || !campaignConsent || !campaignText.trim() || selectedIds.length === 0 || campaignSending) return;
-        if (!window.confirm(`${t('whatsapp.campaign_confirm')} (${selectedIds.length})`)) return;
+        const manualRecipients = manualRecipientsText
+            .split(/\r?\n|;/)
+            .map((line) => line.trim())
+            .filter(Boolean)
+            .map((line) => {
+                const [phoneNumber, name, course] = line.split('|').map((value) => value.trim());
+                return { phoneNumber, ...(name ? { name } : {}), ...(course ? { course } : {}) };
+            });
+        const recipientCount = selectedIds.length + manualRecipients.length;
+        if (!connected || !campaignConsent || !campaignText.trim() || recipientCount === 0 || campaignSending) return;
+        if (!window.confirm(`${t('whatsapp.campaign_confirm')} (${recipientCount})`)) return;
         setCampaignSending(true);
         try {
             const response = await api.post<{ queued: number }>(`${API}/campaigns`, {
                 segment,
                 ...(courseId ? { courseId } : {}),
                 recipientIds: selectedIds,
+                manualRecipients,
+                delaySeconds: campaignDelay,
                 text: campaignText.trim(),
                 consentConfirmed: true,
             });
             toast.success(`${t('whatsapp.campaign_queued')} ${response.data.queued}`);
             setSelectedIds([]);
             setCampaignText('');
+            setManualRecipientsText('');
             setCampaignConsent(false);
             await loadManagementData();
         } catch (requestError) {
@@ -226,7 +240,7 @@ export function WhatsAppOperations({ connected }: { connected: boolean }) {
 
     return (
         <div className="space-y-5">
-            <section className="overflow-hidden rounded-2xl border border-line bg-surface-raised shadow-sm">
+            <section id="whatsapp-campaigns" className="scroll-mt-24 overflow-hidden rounded-2xl border border-line bg-surface-raised shadow-sm">
                 <header className="flex items-center gap-3 border-b border-line p-4 sm:p-5">
                     <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-700 dark:text-emerald-300">
                         <Megaphone size={20} />
@@ -319,6 +333,34 @@ export function WhatsAppOperations({ connected }: { connected: boolean }) {
 
                     <div className="flex flex-col gap-3">
                         <label className="space-y-1.5 text-sm font-bold text-ink">
+                            <span>{t('whatsapp.manual_recipients_title')}</span>
+                            <textarea
+                                value={manualRecipientsText}
+                                onChange={(event) => setManualRecipientsText(event.target.value)}
+                                maxLength={12000}
+                                rows={5}
+                                disabled={campaignSending}
+                                placeholder={t('whatsapp.manual_recipients_placeholder')}
+                                className="w-full resize-y rounded-xl border border-line bg-surface px-3 py-2.5 text-sm font-normal leading-6 text-ink outline-none focus:border-brand-gold"
+                            />
+                        </label>
+                        <p className="text-xs text-ink-muted">{t('whatsapp.manual_recipients_hint')}</p>
+                        <label className="space-y-1.5 text-sm font-bold text-ink">
+                            <span>{t('whatsapp.campaign_delay')}</span>
+                            <div className="flex items-center gap-2">
+                                <input
+                                    type="number"
+                                    min={5}
+                                    max={3600}
+                                    value={campaignDelay}
+                                    onChange={(event) => setCampaignDelay(Math.min(3600, Math.max(5, Number(event.target.value) || 5)))}
+                                    disabled={campaignSending}
+                                    className="w-28 rounded-xl border border-line bg-surface px-3 py-2 text-sm font-normal text-ink outline-none focus:border-brand-gold"
+                                />
+                                <span className="text-xs font-normal text-ink-muted">{t('whatsapp.campaign_delay_seconds')}</span>
+                            </div>
+                        </label>
+                        <label className="space-y-1.5 text-sm font-bold text-ink">
                             <span>{t('whatsapp.campaign_message')}</span>
                             <textarea
                                 value={campaignText}
@@ -343,7 +385,7 @@ export function WhatsAppOperations({ connected }: { connected: boolean }) {
                         </label>
                         <button
                             type="submit"
-                            disabled={!connected || campaignSending || campaignLoading || !campaignConsent || !campaignText.trim() || selectedIds.length === 0}
+                            disabled={!connected || campaignSending || campaignLoading || !campaignConsent || !campaignText.trim() || (selectedIds.length === 0 && !manualRecipientsText.trim())}
                             className="mt-auto inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-3 text-sm font-black text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
                         >
                             {campaignSending ? <Loader size={17} className="animate-spin" /> : <Send size={17} />}
@@ -353,7 +395,7 @@ export function WhatsAppOperations({ connected }: { connected: boolean }) {
                 </form>
             </section>
 
-            <section className="overflow-hidden rounded-2xl border border-line bg-surface-raised shadow-sm">
+            <section id="whatsapp-receipt-alerts" className="scroll-mt-24 overflow-hidden rounded-2xl border border-line bg-surface-raised shadow-sm">
                 <header className="flex items-center gap-3 border-b border-line p-4 sm:p-5">
                     <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-500/10 text-amber-700 dark:text-amber-300">
                         <Bell size={20} />
@@ -427,7 +469,7 @@ export function WhatsAppOperations({ connected }: { connected: boolean }) {
                 </div>
             </section>
 
-            <section className="overflow-hidden rounded-2xl border border-line bg-surface-raised shadow-sm">
+            <section id="whatsapp-delivery-status" className="scroll-mt-24 overflow-hidden rounded-2xl border border-line bg-surface-raised shadow-sm">
                 <header className="flex items-center gap-3 border-b border-line p-4 sm:p-5">
                     <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-sky-500/10 text-sky-700 dark:text-sky-300"><Clock3 size={20} /></span>
                     <div className="flex-1">

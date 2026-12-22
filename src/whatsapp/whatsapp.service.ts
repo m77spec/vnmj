@@ -25,8 +25,9 @@ function displayName(value: Prisma.JsonValue | null, fallback: string): string {
 
 function interpolateMessage(text: string, recipient: AudienceRecipient): string {
     return text
-        .replace(/\{name\}/gi, recipient.name)
-        .replace(/\{course\}/gi, recipient.course || '');
+        .replace(/\{name\}/gi, recipient.name || '')
+        .replace(/\{course\}/gi, recipient.course || '')
+        .replace(/\{phone\}/gi, recipient.phoneNumber || '');
 }
 
 @Injectable()
@@ -66,9 +67,12 @@ export class WhatsAppService {
     }
 
     async sendDirectMessage(input: { phoneNumber: string; displayName?: string; text: string; consentConfirmed: true }) {
+        const personalizedText = input.text
+            .replace(/\{name\}/gi, input.displayName?.trim() || '')
+            .replace(/\{phone\}/gi, input.phoneNumber);
         return this.request('/internal/direct-messages', {
             method: 'POST',
-            body: JSON.stringify(input),
+            body: JSON.stringify({ ...input, text: personalizedText }),
         }, 30_000);
     }
 
@@ -146,26 +150,51 @@ export class WhatsAppService {
     async enqueueCampaign(input: {
         segment: AudienceSegment;
         courseId?: string;
-        recipientIds: string[];
+        recipientIds?: string[];
+        manualRecipients?: Array<{ phoneNumber: string; name?: string; course?: string }>;
+        delaySeconds?: number;
         text: string;
     }) {
-        const recipients = await this.audienceRecipients(input.segment, input.courseId);
-        const selected = recipients.filter((recipient) => input.recipientIds.includes(recipient.id));
-        if (selected.length !== new Set(input.recipientIds).size) {
+        const recipientIds = input.recipientIds ?? [];
+        const audience = await this.audienceRecipients(input.segment, input.courseId);
+        const selected = audience.filter((recipient) => recipientIds.includes(recipient.id));
+        if (selected.length !== new Set(recipientIds).size) {
             throw new BadRequestException('One or more selected WhatsApp recipients are no longer available');
         }
+
+        const manual: AudienceRecipient[] = (input.manualRecipients ?? []).flatMap((recipient, index) => {
+            const phoneNumber = normalizePhone(recipient.phoneNumber);
+            if (!phoneNumber) return [];
+            return [{
+                id: `manual-${index}-${phoneNumber}`,
+                name: recipient.name?.trim() || phoneNumber,
+                phoneNumber,
+                course: recipient.course?.trim() || '',
+            }];
+        });
+        const combined = this.uniqueRecipients([...selected, ...manual]);
+        if (combined.length === 0) throw new BadRequestException('Add at least one WhatsApp recipient');
+        if (combined.length > 100) throw new BadRequestException('WhatsApp campaigns are limited to 100 unique recipients');
+
         const campaignId = randomUUID();
-        const unique = this.uniqueRecipients(selected);
+        const delaySeconds = Math.min(3600, Math.max(5, input.delaySeconds ?? 30));
+        const now = Date.now();
         const result = await this.prisma.whatsAppDelivery.createMany({
-            data: unique.map((recipient, index) => ({
+            data: combined.map((recipient, index) => ({
                 dedupeKey: `campaign:${campaignId}:${index}`,
                 kind: 'CAMPAIGN',
                 recipientName: recipient.name,
                 phoneNumber: recipient.phoneNumber,
                 text: interpolateMessage(input.text.trim(), recipient),
+                nextAttemptAt: new Date(now + index * delaySeconds * 1000),
             })),
         });
-        return { campaignId, queued: result.count, skippedDuplicates: selected.length - unique.length };
+        return {
+            campaignId,
+            queued: result.count,
+            delaySeconds,
+            skippedDuplicates: selected.length + manual.length - combined.length,
+        };
     }
 
     async listNotificationRecipients() {

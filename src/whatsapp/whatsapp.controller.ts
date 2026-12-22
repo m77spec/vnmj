@@ -142,6 +142,8 @@ export class WhatsAppController {
             segment: dto.segment,
             courseId: dto.courseId,
             recipientIds: dto.recipientIds,
+            manualRecipients: dto.manualRecipients,
+            delaySeconds: dto.delaySeconds,
             text: dto.text,
         });
         await this.audit.logAction(
