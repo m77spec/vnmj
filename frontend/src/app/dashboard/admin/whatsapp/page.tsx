@@ -726,14 +726,14 @@ export default function WhatsAppAdminPage() {
             </section>
 
             {directDialogOpen && (
-                <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-4" role="presentation">
+                <div className="fixed inset-0 z-[100] flex items-start justify-center overflow-y-auto overscroll-contain bg-black/50 p-4 sm:items-center" role="presentation">
                     <section
                         role="dialog"
                         aria-modal="true"
                         aria-labelledby="whatsapp-direct-title"
-                        className="flex max-h-[90vh] w-full max-w-lg flex-col overflow-y-auto rounded-2xl border border-line bg-surface-raised shadow-2xl"
+                        className="my-auto flex max-h-[calc(100dvh-2rem)] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-line bg-surface-raised shadow-2xl"
                     >
-                        <header className="flex items-center gap-3 border-b border-line p-4">
+                        <header className="flex shrink-0 items-center gap-3 border-b border-line p-4">
                             <UserPlus size={20} className="text-emerald-600" />
                             <h2 id="whatsapp-direct-title" className="flex-1 font-black text-ink">{t('whatsapp.direct_title')}</h2>
                             <button
@@ -746,7 +746,7 @@ export default function WhatsAppAdminPage() {
                                 <X size={18} />
                             </button>
                         </header>
-                        <form onSubmit={sendDirect} className="flex flex-col gap-4 p-4">
+                        <form onSubmit={sendDirect} className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain p-4">
                             <p className="text-xs leading-5 text-ink-muted">{t('whatsapp.direct_hint')}</p>
                             <label className="space-y-1.5 text-sm font-bold text-ink">
                                 <span>{t('whatsapp.direct_phone')}</span>
@@ -821,14 +821,14 @@ export default function WhatsAppAdminPage() {
             )}
 
             {bulkDialogOpen && (
-                <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-4" role="presentation">
+                <div className="fixed inset-0 z-[100] flex items-start justify-center overflow-y-auto overscroll-contain bg-black/50 p-4 sm:items-center" role="presentation">
                     <section
                         role="dialog"
                         aria-modal="true"
                         aria-labelledby="whatsapp-bulk-title"
-                        className="flex max-h-[90vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-line bg-surface-raised shadow-2xl"
+                        className="my-auto flex max-h-[calc(100dvh-2rem)] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-line bg-surface-raised shadow-2xl"
                     >
-                        <header className="flex items-center gap-3 border-b border-line p-4">
+                        <header className="flex shrink-0 items-center gap-3 border-b border-line p-4">
                             <Megaphone size={20} className="text-emerald-600" />
                             <h2 id="whatsapp-bulk-title" className="flex-1 font-black text-ink">{t('whatsapp.bulk_title')}</h2>
                             <button
@@ -841,7 +841,7 @@ export default function WhatsAppAdminPage() {
                                 <X size={18} />
                             </button>
                         </header>
-                        <form onSubmit={sendBulk} className="flex min-h-0 flex-col gap-4 p-4">
+                        <form onSubmit={sendBulk} className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain p-4">
                             <p className="text-xs leading-5 text-ink-muted">{t('whatsapp.bulk_hint')}</p>
                             <div className="max-h-48 space-y-1 overflow-y-auto rounded-xl border border-line p-2">
                                 {chats.filter((chat) => !chat.isGroup).map((chat) => {

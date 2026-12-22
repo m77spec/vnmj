@@ -28,7 +28,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
     return (
         <ProtectedRoute allowedRoles={[...ADMIN_ROLES]}>
-            <div className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm dark:border-white/5 dark:bg-brand-navy-dark">
+            <div className="min-w-0 rounded-2xl border border-gray-200 bg-white shadow-sm dark:border-white/5 dark:bg-brand-navy-dark">
                 <div className="h-1 bg-gradient-to-r from-brand-gold via-brand-gold/40 to-transparent" />
                 <div className="p-4 sm:p-6 lg:p-8">{children}</div>
             </div>

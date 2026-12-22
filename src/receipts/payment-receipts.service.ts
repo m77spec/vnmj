@@ -9,7 +9,7 @@ import {
 } from '@nestjs/common';
 import { PaymentStatus, Prisma, Role } from '@prisma/client';
 import { randomUUID } from 'crypto';
-import { existsSync } from 'fs';
+import { existsSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { PrismaService } from '../prisma/prisma.service';
 import { readPrivateUpload, resolvePrivateUpload } from '../common/private-uploads';
@@ -51,6 +51,10 @@ const RECEIPT_DIRECTORY = 'private/payment-receipts';
 const FONT_PATHS = [
     join(process.cwd(), 'receipt-assets', 'NotoSansArabic.ttf'),
     join(process.cwd(), 'src', 'receipts', 'assets', 'NotoSansArabic.ttf'),
+];
+const LOGO_PATHS = [
+    join(process.cwd(), 'receipt-assets', 'LaxaLab_LAXA_Mark_Primary.svg'),
+    join(process.cwd(), 'frontend', 'public', 'logos', 'LaxaLab_LAXA_Mark_Primary.svg'),
 ];
 
 @Injectable()
@@ -125,8 +129,8 @@ export class PaymentReceiptsService {
                         type: 'payment.receipt-issued',
                         titleAr: 'سند الدفع جاهز',
                         titleEn: 'Your payment receipt is ready',
-                        bodyAr: `تم إصدار سند دفع الدورة ${snapshot.courseTitleAr} بمبلغ ${this.formatAmount(payment.amount, payment.currency)}.`,
-                        bodyEn: `Your receipt for ${snapshot.courseTitleEn} (${this.formatAmount(payment.amount, payment.currency)}) is ready to download.`,
+                        bodyAr: `تم إصدار سند دفع الدورة ${snapshot.courseTitleAr} بمبلغ ${this.formatAmount(payment.amount)} ${payment.currency}.`,
+                        bodyEn: `Your receipt for ${snapshot.courseTitleEn} (${this.formatAmount(payment.amount)} ${payment.currency}) is ready to download.`,
                         data: { paymentId: payment.id, receiptId: created.id, receiptNumber },
                         dedupeKey: `payment-receipt:${payment.id}`,
                     },
@@ -256,7 +260,7 @@ export class PaymentReceiptsService {
                 receiptNumber: receipt.receiptNumber,
                 courseTitleAr: receipt.courseTitleAr,
                 courseTitleEn: receipt.courseTitleEn,
-                amount: this.formatAmount(receipt.amount, receipt.currency),
+                amount: `${this.formatAmount(receipt.amount)} ${receipt.currency}`,
                 currency: receipt.currency,
                 paidAt: new Intl.DateTimeFormat('ar-SA', {
                     dateStyle: 'long',
@@ -380,6 +384,8 @@ export class PaymentReceiptsService {
     }): Promise<Buffer> {
         const fontPath = FONT_PATHS.find((path) => existsSync(path));
         if (!fontPath) throw new Error('The bundled Arabic receipt font is missing');
+        const logoPath = LOGO_PATHS.find((path) => existsSync(path));
+        if (!logoPath) throw new Error('The bundled receipt logo is missing');
         const printer = new PdfPrinter({
             NotoSansArabic: {
                 normal: fontPath,
@@ -388,17 +394,18 @@ export class PaymentReceiptsService {
                 bolditalics: fontPath,
             },
         });
+        const logoSvg = readFileSync(logoPath, 'utf8');
         const method = snapshot.paymentMethod || snapshot.paymentProvider;
-        const details = [
-            ['رقم السند', snapshot.receiptNumber],
-            ['رقم عملية الدفع', snapshot.paymentId],
-            ['المستفيد', snapshot.studentEmail],
-            ['الدورة', snapshot.courseTitleAr],
-            ['Course', snapshot.courseTitleEn],
-            ...(snapshot.openingNameAr ? [['الدفعة', snapshot.openingNameAr]] : []),
-            ...(snapshot.openingNameEn ? [['Cohort', snapshot.openingNameEn]] : []),
-            ['طريقة الدفع', method],
-            ['تاريخ السداد', new Intl.DateTimeFormat('ar-SA', {
+        const details: Array<[string, string, string]> = [
+            ['رقم السند', 'RECEIPT NUMBER', snapshot.receiptNumber],
+            ['رقم عملية الدفع', 'PAYMENT REFERENCE', snapshot.paymentId],
+            ['المستفيد', 'RECIPIENT', snapshot.studentEmail],
+            ['الدورة', 'COURSE', snapshot.courseTitleAr],
+            ['البرنامج', 'PROGRAM', snapshot.courseTitleEn],
+            ...(snapshot.openingNameAr ? [['الدفعة', 'المجموعة', snapshot.openingNameAr] as [string, string, string]] : []),
+            ...(snapshot.openingNameEn ? [['المجموعة', 'COHORT', snapshot.openingNameEn] as [string, string, string]] : []),
+            ['طريقة الدفع', 'PAYMENT METHOD', method],
+            ['تاريخ السداد', 'PAYMENT DATE', new Intl.DateTimeFormat('ar-SA', {
                 dateStyle: 'long',
                 timeStyle: 'short',
                 timeZone: 'UTC',
@@ -406,75 +413,97 @@ export class PaymentReceiptsService {
         ];
         const definition: TDocumentDefinitions = {
             pageSize: 'A4',
-            pageMargins: [46, 48, 46, 48],
+            pageMargins: [44, 42, 44, 52],
             defaultStyle: { font: 'NotoSansArabic', fontSize: 10, color: '#17243b' },
             styles: {
-                brand: { fontSize: 15, bold: true, color: '#102a43' },
-                title: { fontSize: 22, bold: true, color: '#102a43', margin: [0, 5, 0, 0] },
-                subtitle: { fontSize: 10, color: '#62748a', margin: [0, 3, 0, 0] },
-                section: { fontSize: 12, bold: true, color: '#102a43', margin: [0, 24, 0, 10] },
-                label: { bold: true, color: '#52657b' },
+                brand: { fontSize: 17, bold: true, color: '#12305a' },
+                brandSubtitle: { fontSize: 8, color: '#62748a', margin: [0, 3, 0, 0] },
+                title: { fontSize: 21, bold: true, color: '#12305a', margin: [0, 17, 0, 0] },
+                subtitle: { fontSize: 8, color: '#62748a', margin: [0, 4, 0, 0], characterSpacing: 0.6 },
+                section: { fontSize: 11, bold: true, color: '#12305a', margin: [0, 22, 0, 10] },
+                label: { fontSize: 9, bold: true, color: '#12305a' },
+                labelEn: { fontSize: 7, color: '#7b8a9b', margin: [0, 2, 0, 0] },
                 amountLabel: { fontSize: 11, bold: true, color: '#ffffff' },
-                amountValue: { fontSize: 23, bold: true, color: '#ffffff' },
-                footnote: { fontSize: 9, color: '#62748a', lineHeight: 1.5 },
+                amountValue: { fontSize: 24, bold: true, color: '#ffffff' },
+                footnote: { fontSize: 8, color: '#62748a', lineHeight: 1.5 },
             },
+            footer: (currentPage, pageCount) => ({
+                columns: [
+                    { text: 'LaxaLab Academy  ·  Payment receipt', alignment: 'left' },
+                    { text: `${currentPage} / ${pageCount}`, alignment: 'right' },
+                ],
+                fontSize: 7,
+                color: '#7b8a9b',
+                margin: [44, 0, 44, 22],
+            }),
             content: [
                 {
                     columns: [
                         {
                             width: '*',
-                            stack: [
-                                { text: 'LaxaLab Academy', style: 'brand' },
-                                { text: 'سند قبض قيمة دورة', style: 'title', alignment: 'right' },
-                                { text: 'COURSE PAYMENT RECEIPT', style: 'subtitle' },
-                            ],
+                            stack: [{
+                                columns: [
+                                    { svg: logoSvg, width: 48, margin: [0, 0, 10, 0] },
+                                    {
+                                        width: '*',
+                                        stack: [
+                                            { text: 'LaxaLab Academy', style: 'brand' },
+                                            { text: 'منصة التعليم والتدريب', style: 'brandSubtitle' },
+                                            { text: 'سند قبض قيمة دورة', style: 'title', alignment: 'right' },
+                                            { text: 'COURSE PAYMENT RECEIPT', style: 'subtitle', alignment: 'right' },
+                                        ],
+                                    },
+                                ],
+                                columnGap: 4,
+                            }],
                         },
                         {
-                            width: 150,
-                            stack: [
-                                {
-                                    text: 'مدفوع بالكامل  ·  PAID',
-                                    alignment: 'center',
-                                    color: '#087443',
-                                    bold: true,
-                                    fontSize: 10,
-                                    margin: [0, 8, 0, 0],
-                                    background: '#e8f7ef',
-                                },
-                                {
-                                    text: snapshot.receiptNumber,
-                                    alignment: 'center',
-                                    fontSize: 9,
-                                    color: '#52657b',
-                                    margin: [0, 8, 0, 0],
-                                },
-                            ],
+                            width: 132,
+                            table: {
+                                widths: ['*'],
+                                body: [[{
+                                    stack: [
+                                        { text: 'مدفوع بالكامل', alignment: 'center', color: '#087443', bold: true, fontSize: 10 },
+                                        { text: 'PAID IN FULL', alignment: 'center', color: '#087443', fontSize: 7, margin: [0, 3, 0, 8] },
+                                        { text: snapshot.receiptNumber, alignment: 'center', fontSize: 8, color: '#52657b' },
+                                    ],
+                                    fillColor: '#f0f7f2',
+                                    margin: [8, 10, 8, 10],
+                                }]],
+                            },
+                            layout: { hLineWidth: () => 0, vLineWidth: () => 0 },
                         },
                     ],
-                    columnGap: 18,
+                    columnGap: 16,
                 },
                 {
-                    canvas: [{ type: 'line', x1: 0, y1: 0, x2: 503, y2: 0, lineWidth: 1.5, lineColor: '#d8a934' }],
-                    margin: [0, 20, 0, 0],
+                    canvas: [{ type: 'line', x1: 0, y1: 0, x2: 507, y2: 0, lineWidth: 2, lineColor: '#c6a15b' }],
+                    margin: [0, 17, 0, 0],
                 },
                 { text: 'تفاصيل السداد  ·  PAYMENT DETAILS', style: 'section' },
                 {
                     table: {
                         widths: [145, '*'],
-                        body: details.map(([label, value]) => [
-                            { text: label, style: 'label', alignment: 'right', margin: [0, 3, 0, 3] },
-                            { text: value, alignment: 'left', margin: [0, 3, 0, 3] },
+                        body: details.map(([labelAr, labelEn, value]) => [
+                            {
+                                stack: [
+                                    { text: labelAr, style: 'label', alignment: 'right' },
+                                    { text: labelEn, style: 'labelEn', alignment: 'right' },
+                                ],
+                                fillColor: '#f5f7fa',
+                                margin: [7, 5, 7, 5],
+                            },
+                            { text: value, alignment: 'left', margin: [9, 8, 9, 8] },
                         ]),
                     },
                     layout: {
-                        hLineWidth: (index: number, node: { table: { body: unknown[] } }) =>
-                            index === 0 || index === node.table.body.length ? 0 : 0.5,
+                        hLineWidth: () => 0.5,
                         vLineWidth: () => 0,
-                        hLineColor: () => '#e4eaf0',
+                        hLineColor: () => '#e7ebf0',
                         paddingLeft: () => 0,
                         paddingRight: () => 0,
-                        paddingTop: () => 7,
-                        paddingBottom: () => 7,
+                        paddingTop: () => 0,
+                        paddingBottom: () => 0,
                     },
                 },
                 {
@@ -484,7 +513,7 @@ export class PaymentReceiptsService {
                             stack: [
                                 { text: 'إجمالي المبلغ المستلم  ·  TOTAL PAID', style: 'amountLabel', alignment: 'center' },
                                 {
-                                    text: `${this.formatAmount(snapshot.amount, snapshot.currency)} ${snapshot.currency}`,
+                                    text: `${this.formatAmount(snapshot.amount)} ${snapshot.currency}`,
                                     style: 'amountValue',
                                     alignment: 'center',
                                     margin: [0, 7, 0, 0],
@@ -502,7 +531,7 @@ export class PaymentReceiptsService {
                         paddingTop: () => 0,
                         paddingBottom: () => 0,
                     },
-                    margin: [0, 24, 0, 0],
+                    margin: [0, 20, 0, 0],
                 },
                 {
                     text: [
@@ -511,7 +540,7 @@ export class PaymentReceiptsService {
                     ],
                     style: 'footnote',
                     alignment: 'center',
-                    margin: [0, 25, 0, 0],
+                    margin: [0, 18, 0, 0],
                 },
             ],
         };
@@ -528,11 +557,11 @@ export class PaymentReceiptsService {
         });
     }
 
-    private formatAmount(amount: Prisma.Decimal, currency: string) {
+    private formatAmount(amount: Prisma.Decimal) {
         return new Intl.NumberFormat('en-US', {
             minimumFractionDigits: 2,
             maximumFractionDigits: 2,
-        }).format(Number(amount)) + ` ${currency}`;
+        }).format(Number(amount));
     }
 
     private async removeGeneratedFile(storageKey: string) {
