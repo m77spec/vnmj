@@ -54,7 +54,7 @@ const FONT_PATHS = [
 ];
 const LOGO_PATHS = [
     join(process.cwd(), 'receipt-assets', 'LaxaLab_LAXA_Mark_Primary.svg'),
-    join(process.cwd(), 'frontend', 'public', 'logos', 'LaxaLab_LAXA_Mark_Primary.svg'),
+    join(process.cwd(), 'src', 'receipts', 'assets', 'LaxaLab_LAXA_Mark_Primary.svg'),
 ];
 
 @Injectable()

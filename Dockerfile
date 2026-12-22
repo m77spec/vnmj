@@ -50,7 +50,7 @@ COPY package*.json ./
 COPY prisma ./prisma/
 COPY scripts/bootstrap-admin.mjs ./scripts/bootstrap-admin.mjs
 COPY src/receipts/assets/NotoSansArabic.ttf ./receipt-assets/NotoSansArabic.ttf
-COPY frontend/public/logos/LaxaLab_LAXA_Mark_Primary.svg ./receipt-assets/LaxaLab_LAXA_Mark_Primary.svg
+COPY src/receipts/assets/LaxaLab_LAXA_Mark_Primary.svg ./receipt-assets/LaxaLab_LAXA_Mark_Primary.svg
 COPY src/receipts/assets/OFL.txt ./receipt-assets/OFL.txt
 
 # Install ONLY production dependencies
