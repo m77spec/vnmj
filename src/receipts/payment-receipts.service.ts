@@ -56,6 +56,10 @@ const LOGO_PATHS = [
     join(process.cwd(), 'receipt-assets', 'LaxaLab_LAXA_Mark_Primary.svg'),
     join(process.cwd(), 'src', 'receipts', 'assets', 'LaxaLab_LAXA_Mark_Primary.svg'),
 ];
+const SEAL_PATHS = [
+    join(process.cwd(), 'receipt-assets', 'LaxaLab_Academy_Seal.svg'),
+    join(process.cwd(), 'src', 'receipts', 'assets', 'LaxaLab_Academy_Seal.svg'),
+];
 
 @Injectable()
 export class PaymentReceiptsService {
@@ -74,7 +78,7 @@ export class PaymentReceiptsService {
         const payment = await this.prisma.payment.findUnique({
             where: { id: paymentId },
             include: {
-                student: { select: { id: true, email: true } },
+                student: { select: { id: true, email: true, metadata: true } },
                 opening: {
                     select: {
                         nameAr: true,
@@ -92,6 +96,7 @@ export class PaymentReceiptsService {
         const datePart = paidAt.toISOString().slice(0, 10).replace(/-/g, '');
         const receiptNumber = `RCT-${datePart}-${id.slice(0, 8).toUpperCase()}`;
         const paymentMethod = payment.method || payment.gateway?.name || payment.provider;
+        const studentName = this.getStudentName(payment.student.metadata);
         const snapshot = {
             id,
             receiptNumber,
@@ -108,7 +113,7 @@ export class PaymentReceiptsService {
             paymentProvider: payment.provider,
             paidAt,
         };
-        const pdf = await this.createPdf(snapshot);
+        const pdf = await this.createPdf({ ...snapshot, studentName });
         const storageKey = await storePrivateBuffer(
             RECEIPT_DIRECTORY,
             `${id}.pdf`,
@@ -372,6 +377,7 @@ export class PaymentReceiptsService {
         receiptNumber: string;
         paymentId: string;
         studentEmail: string;
+        studentName: string;
         courseTitleAr: string;
         courseTitleEn: string;
         openingNameAr: string | null;
@@ -386,6 +392,8 @@ export class PaymentReceiptsService {
         if (!fontPath) throw new Error('The bundled Arabic receipt font is missing');
         const logoPath = LOGO_PATHS.find((path) => existsSync(path));
         if (!logoPath) throw new Error('The bundled receipt logo is missing');
+        const sealPath = SEAL_PATHS.find((path) => existsSync(path));
+        if (!sealPath) throw new Error('The bundled academy receipt seal is missing');
         const printer = new PdfPrinter({
             NotoSansArabic: {
                 normal: fontPath,
@@ -395,42 +403,39 @@ export class PaymentReceiptsService {
             },
         });
         const logoSvg = readFileSync(logoPath, 'utf8');
-        const method = snapshot.paymentMethod || snapshot.paymentProvider;
-        const details: Array<[string, string, string]> = [
-            ['رقم السند', 'RECEIPT NUMBER', snapshot.receiptNumber],
-            ['رقم عملية الدفع', 'PAYMENT REFERENCE', snapshot.paymentId],
-            ['المستفيد', 'RECIPIENT', snapshot.studentEmail],
-            ['الدورة', 'COURSE', snapshot.courseTitleAr],
-            ['البرنامج', 'PROGRAM', snapshot.courseTitleEn],
-            ...(snapshot.openingNameAr ? [['الدفعة', 'المجموعة', snapshot.openingNameAr] as [string, string, string]] : []),
-            ...(snapshot.openingNameEn ? [['المجموعة', 'COHORT', snapshot.openingNameEn] as [string, string, string]] : []),
-            ['طريقة الدفع', 'PAYMENT METHOD', method],
-            ['تاريخ السداد', 'PAYMENT DATE', new Intl.DateTimeFormat('ar-SA', {
+        const sealSvg = readFileSync(sealPath, 'utf8');
+        const method = this.formatPaymentMethod(snapshot.paymentMethod, snapshot.paymentProvider);
+        const details: Array<[string, string, 'left' | 'right']> = [
+            ['اسم المستفيد', snapshot.studentName, 'right'],
+            ['البريد الإلكتروني', snapshot.studentEmail, 'left'],
+            ['رقم عملية الدفع', snapshot.paymentId, 'left'],
+            ['البرنامج التدريبي', snapshot.courseTitleAr, 'right'],
+            ...(snapshot.openingNameAr ? [['المجموعة التدريبية', snapshot.openingNameAr, 'right'] as [string, string, 'left' | 'right']] : []),
+            ['وسيلة الدفع', method, 'right'],
+            ['تاريخ السداد', new Intl.DateTimeFormat('ar-SA', {
                 dateStyle: 'long',
                 timeStyle: 'short',
-                timeZone: 'UTC',
-            }).format(snapshot.paidAt)],
+                timeZone: 'Asia/Riyadh',
+            }).format(snapshot.paidAt), 'right'],
         ];
         const definition: TDocumentDefinitions = {
             pageSize: 'A4',
-            pageMargins: [44, 42, 44, 52],
+            pageMargins: [42, 38, 42, 48],
             defaultStyle: { font: 'NotoSansArabic', fontSize: 10, color: '#17243b' },
             styles: {
                 brand: { fontSize: 17, bold: true, color: '#12305a' },
                 brandSubtitle: { fontSize: 8, color: '#62748a', margin: [0, 3, 0, 0] },
-                title: { fontSize: 21, bold: true, color: '#12305a', margin: [0, 9, 0, 0] },
-                subtitle: { fontSize: 8, color: '#62748a', margin: [0, 4, 0, 0], characterSpacing: 0.6 },
-                section: { fontSize: 11, bold: true, color: '#12305a', margin: [0, 14, 0, 7] },
+                title: { fontSize: 21, bold: true, color: '#12305a', margin: [0, 12, 0, 0] },
+                section: { fontSize: 12, bold: true, color: '#12305a', margin: [0, 18, 0, 9] },
                 label: { fontSize: 9, bold: true, color: '#12305a' },
-                labelEn: { fontSize: 7, color: '#7b8a9b', margin: [0, 2, 0, 0] },
-                amountLabel: { fontSize: 11, bold: true, color: '#ffffff' },
+                amountLabel: { fontSize: 11, bold: true, color: '#e8d4a3' },
                 amountValue: { fontSize: 24, bold: true, color: '#ffffff' },
                 footnote: { fontSize: 8, color: '#62748a', lineHeight: 1.5 },
             },
             footer: (currentPage, pageCount) => ({
                 columns: [
-                    { text: 'LaxaLab Academy  ·  Payment receipt', alignment: 'left' },
-                    { text: `${currentPage} / ${pageCount}`, alignment: 'right' },
+                    { text: `صفحة ${currentPage} من ${pageCount}`, alignment: 'left' },
+                    { text: 'LaxaLab Academy  ·  سند قبض', alignment: 'right' },
                 ],
                 fontSize: 7,
                 color: '#7b8a9b',
@@ -440,31 +445,13 @@ export class PaymentReceiptsService {
                 {
                     columns: [
                         {
-                            width: '*',
-                            stack: [{
-                                columns: [
-                                    { svg: logoSvg, width: 48, margin: [0, 0, 10, 0] },
-                                    {
-                                        width: '*',
-                                        stack: [
-                                            { text: 'LaxaLab Academy', style: 'brand' },
-                                            { text: 'منصة التعليم والتدريب', style: 'brandSubtitle' },
-                                            { text: 'سند قبض قيمة دورة', style: 'title', alignment: 'right' },
-                                            { text: 'COURSE PAYMENT RECEIPT', style: 'subtitle', alignment: 'right' },
-                                        ],
-                                    },
-                                ],
-                                columnGap: 4,
-                            }],
-                        },
-                        {
                             width: 132,
                             table: {
                                 widths: ['*'],
                                 body: [[{
                                     stack: [
-                                        { text: 'مدفوع بالكامل', alignment: 'center', color: '#087443', bold: true, fontSize: 10 },
-                                        { text: 'PAID IN FULL', alignment: 'center', color: '#087443', fontSize: 7, margin: [0, 3, 0, 8] },
+                                        { text: 'تم السداد', alignment: 'center', color: '#087443', bold: true, fontSize: 12 },
+                                        { text: 'حالة الدفع: مكتمل', alignment: 'center', color: '#52657b', fontSize: 8, margin: [0, 5, 0, 8] },
                                         { text: snapshot.receiptNumber, alignment: 'center', fontSize: 8, color: '#52657b' },
                                     ],
                                     fillColor: '#f0f7f2',
@@ -473,6 +460,23 @@ export class PaymentReceiptsService {
                             },
                             layout: { hLineWidth: () => 0, vLineWidth: () => 0 },
                         },
+                        {
+                            width: '*',
+                            stack: [{
+                                columns: [
+                                    {
+                                        width: '*',
+                                        stack: [
+                                            { text: 'LaxaLab Academy', style: 'brand', alignment: 'right' },
+                                            { text: 'منصة التعليم والتدريب', style: 'brandSubtitle', alignment: 'right' },
+                                            { text: 'سند قبض إلكتروني', style: 'title', alignment: 'right' },
+                                        ],
+                                    },
+                                    { svg: logoSvg, width: 48, margin: [10, 0, 0, 0] },
+                                ],
+                                columnGap: 4,
+                            }],
+                        },
                     ],
                     columnGap: 16,
                 },
@@ -480,20 +484,19 @@ export class PaymentReceiptsService {
                     canvas: [{ type: 'line', x1: 0, y1: 0, x2: 507, y2: 0, lineWidth: 2, lineColor: '#c6a15b' }],
                     margin: [0, 17, 0, 0],
                 },
-                { text: 'تفاصيل السداد  ·  PAYMENT DETAILS', style: 'section' },
+                { text: 'بيانات عملية الدفع', style: 'section', alignment: 'right' },
                 {
                     table: {
-                        widths: [145, '*'],
-                        body: details.map(([labelAr, labelEn, value]) => [
+                        widths: ['*', 145],
+                        body: details.map(([labelAr, value, valueAlignment]) => [
+                            { text: value, alignment: valueAlignment, margin: [9, 7, 9, 7] },
                             {
-                                stack: [
-                                    { text: labelAr, style: 'label', alignment: 'right' },
-                                    { text: labelEn, style: 'labelEn', alignment: 'right' },
-                                ],
+                                text: labelAr,
+                                style: 'label',
+                                alignment: 'right',
                                 fillColor: '#f5f7fa',
-                                margin: [7, 3, 7, 3],
+                                margin: [7, 7, 7, 7],
                             },
-                            { text: value, alignment: 'left', margin: [9, 3, 9, 3] },
                         ]),
                     },
                     layout: {
@@ -511,9 +514,9 @@ export class PaymentReceiptsService {
                         widths: ['*'],
                         body: [[{
                             stack: [
-                                { text: 'إجمالي المبلغ المستلم  ·  TOTAL PAID', style: 'amountLabel', alignment: 'center' },
+                                { text: 'المبلغ الإجمالي المستلم', style: 'amountLabel', alignment: 'center' },
                                 {
-                                    text: `${this.formatAmount(snapshot.amount)} ${snapshot.currency}`,
+                                    text: this.formatCurrency(snapshot.amount, snapshot.currency),
                                     style: 'amountValue',
                                     alignment: 'center',
                                     margin: [0, 7, 0, 0],
@@ -534,17 +537,18 @@ export class PaymentReceiptsService {
                     margin: [0, 8, 0, 0],
                 },
                 {
-                    text: 'يُثبت هذا السند استلام المبلغ الموضح أعلاه مقابل قيمة الدورة. وهو سند دفع وليس فاتورة ضريبية.',
-                    style: 'footnote',
-                    alignment: 'center',
-                    margin: [0, 5, 0, 0],
-                },
-                {
-                    text: 'This receipt confirms payment for the course listed above. It is a payment receipt, not a tax invoice.',
-                    style: 'footnote',
-                    alignment: 'center',
-                    fontSize: 7,
-                    margin: [0, 2, 0, 0],
+                    columns: [
+                        {
+                            width: '*',
+                            text: 'هذا السند إثبات استلام للمبلغ الموضح مقابل البرنامج التدريبي، ولا يُعد فاتورة ضريبية.',
+                            style: 'footnote',
+                            alignment: 'right',
+                            margin: [0, 23, 12, 0],
+                        },
+                        { svg: sealSvg, width: 88, alignment: 'right' },
+                    ],
+                    columnGap: 8,
+                    margin: [0, 8, 0, 0],
                 },
             ],
         };
@@ -563,6 +567,38 @@ export class PaymentReceiptsService {
 
     private formatAmount(amount: Prisma.Decimal) {
         return new Intl.NumberFormat('en-US', {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2,
+        }).format(Number(amount));
+    }
+
+    private formatPaymentMethod(method: string | null, provider: string) {
+        const normalizedMethod = method?.trim().toUpperCase();
+        if (normalizedMethod === 'RECEIPT') return 'إيصال دفع';
+        if (normalizedMethod === 'MANUAL' || provider.toUpperCase() === 'MANUAL') return 'دفع يدوي';
+        if (normalizedMethod === 'STRIPE' || provider.toUpperCase() === 'STRIPE') return 'بطاقة إلكترونية';
+
+        const customMethod = method?.trim();
+        if (customMethod && /[\u0600-\u06FF]/.test(customMethod)) return customMethod;
+        return 'دفع إلكتروني';
+    }
+
+    private getStudentName(metadata: Prisma.JsonValue | null) {
+        if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) return 'غير مسجل';
+
+        for (const key of ['nameAr', 'fullName', 'nameEn'] as const) {
+            const name = metadata[key];
+            if (typeof name === 'string' && name.trim()) return name.trim();
+        }
+
+        return 'غير مسجل';
+    }
+
+    private formatCurrency(amount: Prisma.Decimal, currency: string) {
+        return new Intl.NumberFormat('ar-SA', {
+            style: 'currency',
+            currency,
+            currencyDisplay: 'name',
             minimumFractionDigits: 2,
             maximumFractionDigits: 2,
         }).format(Number(amount));
