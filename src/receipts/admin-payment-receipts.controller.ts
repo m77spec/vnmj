@@ -1,4 +1,4 @@
-import { Controller, Get, UseGuards } from '@nestjs/common';
+import { Controller, Get, HttpCode, HttpStatus, Param, Post, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Role } from '@prisma/client';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -22,5 +22,14 @@ export class AdminPaymentReceiptsController {
     @ApiOperation({ summary: 'List issued receipts with recipient and delivery details' })
     list() {
         return this.receipts.adminList();
+    }
+
+    @Post(':id/resend-email')
+    @HttpCode(HttpStatus.OK)
+    @Roles(Role.ADMIN, Role.FINANCE)
+    @RequirePermissions(PERMISSIONS.FINANCE_WRITE)
+    @ApiOperation({ summary: 'Resend a payment receipt PDF to the student by email' })
+    resendEmail(@Param('id') id: string) {
+        return this.receipts.resendEmail(id);
     }
 }

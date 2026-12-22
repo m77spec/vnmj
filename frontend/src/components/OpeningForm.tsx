@@ -25,6 +25,7 @@ interface FormValues {
     price: string;
     currency: string;
     priceOld: string;
+    reservationDeposit: string;
     maxStudents: string;
     refundWindowDays: string;
     deliveryMode: DeliveryMode;
@@ -45,12 +46,14 @@ export default function OpeningForm({ courseId, openingId }: { courseId: string;
     const { register, handleSubmit, reset, watch, formState: { errors, isSubmitting } } = useForm<FormValues>({
         defaultValues: {
             nameAr: '', nameEn: '', instructorId: '', startDate: '', endDate: '',
-            enrollmentDeadline: '', price: '', currency: 'YER', priceOld: '', maxStudents: '',
+            enrollmentDeadline: '', price: '', currency: 'YER', priceOld: '', reservationDeposit: '0', maxStudents: '',
             // New batches are online by default: it is what the academy sells,
             // and the link field appears with the mode so nothing else changes.
             refundWindowDays: '', deliveryMode: 'ONLINE', meetLink: '',
         },
     });
+    const [initLoadFailed, setInitLoadFailed] = useState(false);
+    const [loadAttempt, setLoadAttempt] = useState(0);
     // The link only means anything for an online batch, so the field appears
     // with the mode instead of sitting there as a dead input.
     const deliveryMode = watch('deliveryMode');
@@ -60,6 +63,8 @@ export default function OpeningForm({ courseId, openingId }: { courseId: string;
         if (!openingId) return;
         let active = true;
         const load = async () => {
+            setLoadingInit(true);
+            setInitLoadFailed(false);
             try {
                 const res = await api.get(`/courses/${courseId}/openings?includeUnpublished=true`);
                 const rows = (res.data || []) as Array<Record<string, unknown>>;
@@ -77,13 +82,17 @@ export default function OpeningForm({ courseId, openingId }: { courseId: string;
                         price: o.price ? Number(o.price).toString() : '',
                         currency: (o.currency as string) || 'YER',
                         priceOld: o.priceOld ? Number(o.priceOld).toString() : '',
+                        reservationDeposit: o.reservationDeposit != null ? Number(o.reservationDeposit).toString() : '0',
                         maxStudents: o.maxStudents ? Number(o.maxStudents).toString() : '',
                         refundWindowDays: o.refundWindowDays != null ? String(o.refundWindowDays) : '',
                         deliveryMode: (o.deliveryMode as DeliveryMode) || 'IN_PERSON',
                         meetLink: (o.meetLink as string) || '',
                     });
+                } else {
+                    setInitLoadFailed(true);
                 }
             } catch {
+                setInitLoadFailed(true);
                 toast.error(t('opening.failed_load'));
             } finally {
                 if (active) setLoadingInit(false);
@@ -91,7 +100,7 @@ export default function OpeningForm({ courseId, openingId }: { courseId: string;
         };
         load();
         return () => { active = false; };
-    }, [openingId, courseId, t, reset]);
+    }, [openingId, courseId, t, reset, loadAttempt]);
 
     const onSubmit = async (data: FormValues) => {
         try {
@@ -106,6 +115,7 @@ export default function OpeningForm({ courseId, openingId }: { courseId: string;
                 price: Number(data.price),
                 currency: data.currency,
                 priceOld: num(data.priceOld),
+                reservationDeposit: data.reservationDeposit !== '' ? Number(data.reservationDeposit) : 0,
                 maxStudents: num(data.maxStudents),
                 refundWindowDays: data.refundWindowDays !== '' ? Number(data.refundWindowDays) : null,
                 deliveryMode: data.deliveryMode,
@@ -132,6 +142,17 @@ export default function OpeningForm({ courseId, openingId }: { courseId: string;
 
     const instructorOptions = (instructors || []).filter((u) => u.role === 'INSTRUCTOR');
     const inputCls = "w-full px-4 py-3 bg-white/5 border border-white/10 [color-scheme:dark] rounded-xl focus:ring-2 focus:ring-brand-gold/50 focus:border-brand-gold/40 outline-none transition placeholder:text-gray-500 text-white [&>option]:bg-brand-navy";
+
+    if (initLoadFailed) {
+        return (
+            <div role="alert" className="space-y-4 p-8 text-center text-red-400">
+                <p>{t('opening.failed_load')}</p>
+                <button type="button" onClick={() => setLoadAttempt((attempt) => attempt + 1)} className="rounded-lg border border-current px-4 py-2 font-bold">
+                    {t('common.retry')}
+                </button>
+            </div>
+        );
+    }
 
     if (loadingInit) {
         return <div className="min-h-screen flex items-center justify-center text-brand-gold-light"><Loader className="animate-spin" size={48} /></div>;
@@ -197,6 +218,11 @@ export default function OpeningForm({ courseId, openingId }: { courseId: string;
                             <div>
                                 <label className="block text-sm font-bold text-gray-300 mb-1">{t('opening.price_old')}</label>
                                 <input type="number" step="0.01" min={0} {...register('priceOld')} className={inputCls} placeholder={t('opening.price_old_placeholder')} />
+                            </div>
+                            <div>
+                                <label className="block text-sm font-bold text-gray-300 mb-1">{t('opening.reservation_deposit')}</label>
+                                <input type="number" step="0.01" min={0} {...register('reservationDeposit')} className={inputCls} placeholder={t('opening.reservation_deposit_placeholder')} />
+                                <p className="mt-1 text-xs text-gray-500">{t('opening.reservation_deposit_hint')}</p>
                             </div>
                             <div>
                                 <label className="block text-sm font-bold text-gray-300 mb-1">{t('opening.max_students')}</label>

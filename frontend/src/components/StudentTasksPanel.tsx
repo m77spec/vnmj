@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { isAxiosError } from 'axios';
 import { api, API_BASE_URL, getErrorMessage } from '@/lib/api';
 import { useI18n } from '@/lib/i18n-context';
+import { formatDate, formatDateTime, isAfterDeadline } from '@/lib/format';
 import toast from 'react-hot-toast';
 import { Loader, ClipboardList, Send, CheckCircle, Clock, Paperclip, FileText, Trash2, AlertCircle, ListChecks } from 'lucide-react';
 
@@ -47,7 +48,10 @@ type TaskFilter = 'all' | 'remaining' | 'missing' | 'done';
 type Props = {
     courseId?: string;
     openingId?: string;
+    canSubmit?: boolean;
 };
+
+const MAX_SUBMISSION_FILE_SIZE = 50 * 1024 * 1024;
 
 function formatFileSize(bytes: number): string {
     if (bytes < 1024) return `${bytes} B`;
@@ -61,18 +65,14 @@ function getTaskStatus(task: TaskItem, now: number): TaskStatus {
     if (submission) return 'submitted';
 
     if (task.dueDate) {
-        const dueDate = new Date(task.dueDate);
-        if (Number.isFinite(dueDate.getTime())) {
-            dueDate.setUTCHours(23, 59, 59, 999);
-            if (dueDate.getTime() < now) return 'missing';
-        }
+        if (isAfterDeadline(new Date(now), task.dueDate)) return 'missing';
     }
 
     return 'remaining';
 }
 
-export default function StudentTasksPanel({ courseId, openingId }: Props) {
-    const { t, pick } = useI18n();
+export default function StudentTasksPanel({ courseId, openingId, canSubmit = true }: Props) {
+    const { t, pick, locale } = useI18n();
     const [tasks, setTasks] = useState<TaskItem[] | null>(null);
     const [loading, setLoading] = useState(true);
     const [unresolved, setUnresolved] = useState(false);
@@ -83,6 +83,7 @@ export default function StudentTasksPanel({ courseId, openingId }: Props) {
     const [submittingId, setSubmittingId] = useState<string | null>(null);
     const [activeFilter, setActiveFilter] = useState<TaskFilter>('all');
     const [now, setNow] = useState(() => Date.now());
+    const [retryCount, setRetryCount] = useState(0);
     const inputs = useRef<Record<string, HTMLInputElement | null>>({});
 
     useEffect(() => {
@@ -128,10 +129,15 @@ export default function StudentTasksPanel({ courseId, openingId }: Props) {
             }
         })();
         return () => { active = false; };
-    }, [courseId, openingId, t]);
+    }, [courseId, openingId, retryCount, t]);
 
     const handleFile = async (taskId: string, file: File | null | undefined) => {
         if (!file) return;
+        if (file.size > MAX_SUBMISSION_FILE_SIZE) {
+            toast.error(t('tasks.file_too_large'));
+            if (inputs.current[taskId]) inputs.current[taskId]!.value = '';
+            return;
+        }
         setUploadingId(taskId);
         try {
             const form = new FormData();
@@ -164,8 +170,12 @@ export default function StudentTasksPanel({ courseId, openingId }: Props) {
             toast.success(t('tasks.submitted_ok'));
             setDrafts(prev => ({ ...prev, [taskId]: '' }));
             setFiles(prev => ({ ...prev, [taskId]: null }));
-            const res = await api.get(openingId ? `/tasks/opening/${openingId}` : `/tasks/course/${courseId}`);
-            setTasks(res.data || []);
+            try {
+                const res = await api.get(openingId ? `/tasks/opening/${openingId}` : `/tasks/course/${courseId}`);
+                setTasks(res.data || []);
+            } catch (refreshError) {
+                toast.error(getErrorMessage(refreshError) || t('tasks.load_fail'));
+            }
         } catch (e) {
             toast.error(getErrorMessage(e) || t('tasks.load_fail'));
         } finally {
@@ -234,8 +244,18 @@ export default function StudentTasksPanel({ courseId, openingId }: Props) {
                     <Loader className="animate-spin" size={32} />
                 </div>
             ) : loadError ? (
-                <div role="alert" className="rounded-xl border border-red-500/20 bg-red-500/10 p-4 text-sm font-bold text-red-600 dark:text-red-400">
-                    {loadError}
+                <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-500/20 bg-red-500/10 p-4 text-sm font-bold text-red-600 dark:text-red-400">
+                    <span>{loadError}</span>
+                    <button
+                        type="button"
+                        onClick={() => {
+                            setLoading(true);
+                            setRetryCount((count) => count + 1);
+                        }}
+                        className="rounded-lg border border-red-500/20 px-3 py-2 font-bold transition hover:bg-red-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
+                    >
+                        {t('studentHome.retry')}
+                    </button>
                 </div>
             ) : unresolved ? (
                 <div className="text-center text-ink-subtle font-bold py-16">
@@ -329,7 +349,7 @@ export default function StudentTasksPanel({ courseId, openingId }: Props) {
                                     <div className="flex items-center gap-2 text-xs font-bold">
                                         {task.dueDate && (
                                             <span className={`flex items-center gap-1 px-2.5 py-1 rounded-lg ${overdue ? 'bg-danger-soft text-danger' : 'bg-ink/[0.05] text-ink-muted'}`}>
-                                                <Clock size={12} /> {t('tasks.due_on')} {new Date(task.dueDate).toLocaleDateString()}
+                                                <Clock size={12} /> {t('tasks.due_on')} {formatDate(task.dueDate, { locale, timeZone: 'UTC' })}
                                             </span>
                                         )}
                                         <span className="bg-surface text-ink px-2.5 py-1 rounded-lg">
@@ -361,7 +381,7 @@ export default function StudentTasksPanel({ courseId, openingId }: Props) {
                                 ) : mySubmission ? (
                                     <div className="mt-4 space-y-3">
                                         <div className="text-sm text-ink-muted bg-ink/[0.03] border border-brand-mist rounded-xl p-3">
-                                            {t('tasks.submitted_at')} {new Date(mySubmission.submittedAt).toLocaleString()}
+                                            {t('tasks.submitted_at')} {formatDateTime(mySubmission.submittedAt, { locale })}
                                         </div>
                                         {submittedFileUrl && (
                                             <a href={submittedFileUrl} target="_blank" rel="noreferrer"
@@ -375,7 +395,11 @@ export default function StudentTasksPanel({ courseId, openingId }: Props) {
                                     </div>
                                 ) : null}
 
-                                {!graded && <div className="mt-4">
+                                {!canSubmit ? (
+                                    <div role="status" className="mt-4 rounded-xl border border-amber-500/20 bg-amber-500/5 p-3 text-sm font-semibold text-amber-800 dark:text-amber-200">
+                                        {t('tasks.submission_locked')}
+                                    </div>
+                                ) : !graded && <div className="mt-4">
                                     <textarea
                                         value={drafts[task.id] || ''}
                                         onChange={e => setDrafts(prev => ({ ...prev, [task.id]: e.target.value }))}

@@ -1,6 +1,7 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "laxalab-student",
+  "account_id": "3a21220a162f90995cfa3fc382404cfc",
   "main": ".open-next/worker.js",
   "compatibility_date": "2025-03-25",
   "compatibility_flags": ["nodejs_compat"],
@@ -8,7 +9,17 @@
     "directory": ".open-next/assets",
     "binding": "ASSETS"
   },
-  "workers_dev": true,
+  "workers_dev": false,
+  "routes": [
+    {
+      "pattern": "laxalab.com/*",
+      "zone_name": "laxalab.com"
+    },
+    {
+      "pattern": "www.laxalab.com/*",
+      "zone_name": "laxalab.com"
+    }
+  ],
   "vars": {
     "APP_MODE": "learner",
     "NEXT_PUBLIC_APP_MODE": "learner",

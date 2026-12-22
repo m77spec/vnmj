@@ -494,7 +494,11 @@ export function WhatsAppOperations({ connected }: { connected: boolean }) {
                             </span>
                             <div className="min-w-0 flex-1">
                                 <p className="truncate text-sm font-bold text-ink">
-                                    {delivery.kind === 'RECEIPT_ALERT' ? t('whatsapp.delivery_receipt') : t('whatsapp.delivery_campaign')} · {delivery.recipientName}
+                                    {delivery.kind === 'PAYMENT_RECEIPT'
+                                        ? t('whatsapp.delivery_payment_receipt')
+                                        : delivery.kind === 'RECEIPT_ALERT'
+                                            ? t('whatsapp.delivery_receipt')
+                                            : t('whatsapp.delivery_campaign')} · {delivery.recipientName}
                                 </p>
                                 {delivery.lastError && <p className="truncate text-xs text-red-600 dark:text-red-300">{delivery.lastError}</p>}
                             </div>

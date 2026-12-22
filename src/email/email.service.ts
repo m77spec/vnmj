@@ -2,19 +2,28 @@ import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common'
 import * as nodemailer from 'nodemailer';
 import type { Transporter } from 'nodemailer';
 
+interface EmailAttachment {
+    filename: string;
+    content: Buffer;
+}
+
 @Injectable()
 export class EmailService {
     private readonly logger = new Logger('EmailService');
     private readonly transporter: Transporter | null = null;
+    private readonly resendApiKey: string | null;
     private readonly from: string;
 
     constructor() {
+        this.resendApiKey = process.env.RESEND_API_KEY || null;
         const host = process.env.SMTP_HOST;
         const user = process.env.SMTP_USER;
         const pass = process.env.SMTP_PASS;
         this.from = process.env.MAIL_FROM || (user ? `Laxalab <${user}>` : 'Laxalab <no-reply@laxalab.com>');
 
-        if (host && user && pass) {
+        if (this.resendApiKey) {
+            this.logger.log('Email transport configured via Resend API (HTTPS)');
+        } else if (host && user && pass) {
             this.transporter = nodemailer.createTransport({
                 host,
                 port: Number(process.env.SMTP_PORT || 587),
@@ -27,22 +36,63 @@ export class EmailService {
             this.logger.log(`Email transport configured via SMTP (${host})`);
         } else {
             this.logger.warn(
-                'SMTP not configured (SMTP_HOST/SMTP_USER/SMTP_PASS missing). Emails will be logged to the console instead.'
+                'Email provider not configured (set RESEND_API_KEY or SMTP_HOST/SMTP_USER/SMTP_PASS).'
             );
         }
     }
 
-    private async send(to: string, subject: string, html: string, replyTo?: string): Promise<boolean> {
+    private async send(
+        to: string,
+        subject: string,
+        html: string,
+        replyTo?: string,
+        attachments: EmailAttachment[] = [],
+    ): Promise<boolean> {
+        if (this.resendApiKey) {
+            try {
+                const response = await fetch('https://api.resend.com/emails', {
+                    method: 'POST',
+                    headers: {
+                        Authorization: `Bearer ${this.resendApiKey}`,
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        from: this.from,
+                        to: [to],
+                        subject,
+                        html,
+                        ...(replyTo ? { reply_to: replyTo } : {}),
+                        ...(attachments.length ? {
+                            attachments: attachments.map(({ filename, content }) => ({
+                                filename,
+                                content: content.toString('base64'),
+                            })),
+                        } : {}),
+                    }),
+                    signal: AbortSignal.timeout(20_000),
+                });
+                if (!response.ok) {
+                    this.logger.error(`Failed to send email to ${to} (${subject}): Resend returned HTTP ${response.status}`);
+                    return false;
+                }
+                this.logger.log(`Email sent to ${to} (${subject}) via Resend`);
+                return true;
+            } catch (err) {
+                this.logger.error(`Failed to send email to ${to} (${subject}) via Resend`, err as Error);
+                return false;
+            }
+        }
+
         if (!this.transporter) {
             if (process.env.NODE_ENV === 'production') {
-                this.logger.error(`Cannot send email to ${to} (${subject}): SMTP is not configured`);
+                this.logger.error(`Cannot send email to ${to} (${subject}): no email provider is configured`);
             } else {
                 this.logger.verbose(`[DEV] Email to ${to} | Subject: ${subject}\n${html}`);
             }
             return false;
         }
         try {
-            await this.transporter.sendMail({ from: this.from, to, subject, html, replyTo });
+            await this.transporter.sendMail({ from: this.from, to, subject, html, replyTo, attachments });
             this.logger.log(`Email sent to ${to} (${subject})`);
             return true;
         } catch (err) {
@@ -144,6 +194,43 @@ export class EmailService {
             ${action}`
         );
         await this.send(to, `${subjectEn} | ${subjectAr} — Laxalab`, html);
+    }
+
+    async sendPaymentReceipt(
+        to: string,
+        receipt: {
+            receiptNumber: string;
+            courseTitleAr: string;
+            courseTitleEn: string;
+            amount: string;
+            currency: string;
+            paidAt: string;
+        },
+        pdf: Buffer,
+    ): Promise<boolean> {
+        const escape = (value: string) => value
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+        const body = `
+            <div dir="rtl" lang="ar" style="border-bottom:1px solid #e6ebf0;padding-bottom:16px;margin-bottom:16px">
+              <p style="color:#3d4a56;line-height:1.7">تم استلام دفعتك وإصدار سند الدفع المرفق للدورة <strong>${escape(receipt.courseTitleAr)}</strong>.</p>
+              <p style="color:#3d4a56;line-height:1.7">رقم السند: ${escape(receipt.receiptNumber)}<br/>المبلغ: ${escape(receipt.amount)} ${escape(receipt.currency)}<br/>تاريخ السداد: ${escape(receipt.paidAt)}</p>
+            </div>
+            <div dir="ltr" lang="en" style="padding-bottom:16px">
+              <p style="color:#3d4a56;line-height:1.7">Your payment was received. The payment receipt for <strong>${escape(receipt.courseTitleEn)}</strong> is attached.</p>
+              <p style="color:#3d4a56;line-height:1.7">Receipt number: ${escape(receipt.receiptNumber)}<br/>Amount: ${escape(receipt.amount)} ${escape(receipt.currency)}<br/>Paid at: ${escape(receipt.paidAt)}</p>
+            </div>`;
+        const html = this.layout('Payment receipt | سند الدفع', body);
+        return this.send(
+            to,
+            `Payment receipt ${receipt.receiptNumber} | سند الدفع`,
+            html,
+            undefined,
+            [{ filename: `${receipt.receiptNumber}.pdf`, content: pdf }],
+        );
     }
 
     /** Contact-form message routed to the configured admin inbox (dev-logged when unconfigured). */

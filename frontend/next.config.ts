@@ -8,6 +8,10 @@ if (process.env.NODE_ENV === 'development') {
 }
 
 const nextConfig: NextConfig = {
+  poweredByHeader: false,
+  experimental: {
+    cpus: 2,
+  },
   output: process.env.NEXT_OUTPUT === 'standalone' ? 'standalone' : undefined,
   outputFileTracingRoot: __dirname,
   images: {

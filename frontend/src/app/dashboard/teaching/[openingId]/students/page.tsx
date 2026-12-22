@@ -118,7 +118,7 @@ export default function OpeningStudentsPage() {
     const enrollmentCount = roster?.enrollments?.length;
 
     const fmtDate = (d?: string | null) =>
-        d ? new Date(d).toLocaleDateString(isAr ? 'ar-SA' : 'en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '—';
+        d ? new Date(d).toLocaleDateString(isAr ? 'ar-SA-u-ca-gregory' : 'en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '—';
 
     return (
         <ProtectedRoute allowedRoles={['INSTRUCTOR']}>

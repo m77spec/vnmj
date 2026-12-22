@@ -131,6 +131,7 @@ export class AnalyticsService {
                         },
                     },
                 },
+                courseEvaluation: { select: { id: true } },
                 _count: { select: { lessonProgress: true } },
             },
         });
@@ -225,6 +226,7 @@ export class AnalyticsService {
                 openingNameAr: opening?.nameAr ?? null,
                 openingNameEn: opening?.nameEn ?? null,
                 openingStatus: opening?.status ?? null,
+                learningCompleted: Boolean(enrollment.courseEvaluation),
                 progressPercent: totalModules
                     ? Math.min(100, Math.round((completedModules / totalModules) * 100))
                     : null,
@@ -300,6 +302,8 @@ export class AnalyticsService {
             summary: {
                 activeCourseCount: courseRows.filter((course) => course.openingStatus !== 'ENDED').length,
                 completedCourseCount: courseRows.filter((course) => course.openingStatus === 'ENDED').length,
+                pendingEnrollmentCount: enrollments.filter((enrollment) => enrollment.status === 'PENDING').length,
+                reservedEnrollmentCount: enrollments.filter((enrollment) => enrollment.status === 'RESERVED').length,
                 pendingTaskCount: actionableTasks.length,
                 overdueTaskCount,
                 dueTodayCount,
@@ -450,11 +454,14 @@ export class AnalyticsService {
                     titleEn: true,
                     scheduledAt: true,
                     durationMinutes: true,
+                    meetLink: true,
                     opening: {
                         select: {
                             id: true,
                             nameAr: true,
                             nameEn: true,
+                            deliveryMode: true,
+                            meetLink: true,
                             course: { select: { id: true, titleAr: true, titleEn: true } },
                         },
                     },
@@ -529,7 +536,18 @@ export class AnalyticsService {
             dueNext7TaskCount: upcomingTaskCount,
             openings: visibleOpenings,
             openingReports,
-            upcomingSessions,
+            upcomingSessions: upcomingSessions.map(({ opening, ...session }) => ({
+                ...session,
+                meetLink: opening.deliveryMode === 'ONLINE'
+                    ? session.meetLink ?? opening.meetLink ?? null
+                    : null,
+                opening: {
+                    id: opening.id,
+                    nameAr: opening.nameAr,
+                    nameEn: opening.nameEn,
+                    course: opening.course,
+                },
+            })),
         };
     }
 

@@ -16,7 +16,8 @@ message bodies unreadable. A custom `WHATSAPP_BRIDGE_TOKEN` may be set, but the
 same value must be available to both processes in the container.
 
 This uses an unofficial WhatsApp Web linked-device implementation, not the
-WhatsApp Business API. It supports pairing, reconnecting, recent conversations, text, and sending
+WhatsApp Business API. It supports pairing, reconnecting, recent conversations, text, starting
+one-to-one chats with a verified WhatsApp number after the administrator confirms recipient opt-in, and sending
 images, MP4 video, audio, PDF, and text files to chats already seen by the
 linked device. Administrators can send a text message to up to 10 existing
 one-to-one conversations at a time after confirming recipient consent; the

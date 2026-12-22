@@ -131,11 +131,7 @@ export default function Home() {
       <div className="mt-4 flex flex-col gap-16 md:gap-24">
       {/* Announcement Banner */}
       <div style={sectionStyle('hero')} className="flex flex-col">
-      <div className="mx-auto mb-6 w-full max-w-6xl sm:mb-8">
-        <AnnouncementBanner variant="public" />
-      </div>
-
-      <div className={`relative flex min-h-[min(66vh,680px)] flex-col items-center justify-center overflow-hidden rounded-[2rem] border px-5 py-14 text-center animate-fade-in-up sm:px-8 md:py-20 ${dark ? 'border-white/10 bg-gradient-to-br from-brand-navy/80 via-[#10284c] to-brand-navy-dark shadow-2xl shadow-black/20' : 'border-gray-100 bg-gradient-to-br from-white via-[#fbfcff] to-brand-gold/10 shadow-xl shadow-brand-navy/5'}`}>
+      <div className={`relative flex min-h-[520px] flex-col items-center justify-center overflow-hidden rounded-[2rem] border px-5 py-10 text-center animate-fade-in-up sm:min-h-[min(66vh,680px)] sm:px-8 sm:py-14 md:py-20 ${dark ? 'border-white/10 bg-gradient-to-br from-brand-navy/80 via-[#10284c] to-brand-navy-dark shadow-2xl shadow-black/20' : 'border-gray-100 bg-gradient-to-br from-white via-[#fbfcff] to-brand-gold/10 shadow-xl shadow-brand-navy/5'}`}>
         {/* Decorative background blobs */}
         <div className={`absolute left-10 top-10 z-0 h-72 w-72 rounded-full blur-[80px] animate-float ${dark ? 'bg-brand-gold/10' : 'bg-brand-gold/10'}`} style={{ animationDuration: '6s' }}></div>
         <div className={`absolute bottom-10 right-10 z-0 h-96 w-96 rounded-full blur-[100px] animate-float ${dark ? 'bg-brand-navy-light/15' : 'bg-brand-navy-light/5'}`} style={{ animationDuration: '8s', animationDelay: '2s' }}></div>
@@ -149,7 +145,7 @@ export default function Home() {
             {text('hero_badge')}
           </div>
 
-          <h2 className={`text-4xl font-black leading-[1.2] tracking-tight sm:text-5xl md:text-6xl ${heroTitleCls}`}>
+          <h2 className={`text-[2.15rem] text-balance font-black leading-[1.18] tracking-tight sm:text-5xl md:text-6xl ${heroTitleCls}`}>
             {text('hero_title')}
             {/* The brand word used to be re-typed here as styled text, which
                 read as a second, unofficial logo next to the real one in the
@@ -160,7 +156,7 @@ export default function Home() {
               width={900}
               height={181}
               unoptimized
-              className="mx-auto mt-4 block h-12 w-auto max-w-[75vw] object-contain sm:h-14 md:h-16"
+              className="mx-auto mt-3 block h-10 w-auto max-w-[72vw] object-contain sm:mt-4 sm:h-14 md:h-16"
             />
           </h2>
 
@@ -187,6 +183,10 @@ export default function Home() {
             <span className="inline-flex items-center gap-2"><PlayCircle size={16} className="text-brand-gold" />{text('trust_anytime')}</span>
           </div>
         </div>
+      </div>
+
+      <div className="mx-auto mt-6 w-full max-w-6xl">
+        <AnnouncementBanner variant="public" />
       </div>
 
       <div className="mx-auto mt-6 grid w-full max-w-6xl grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">

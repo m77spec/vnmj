@@ -91,6 +91,10 @@ export class PaymentsService {
     }
 
     const provider = (opts.provider || 'MANUAL').toUpperCase();
+    const stripe = this.stripe;
+    if (provider === 'STRIPE' && !stripe) {
+      throw new BadRequestException('Online payments are not configured. Please use the manual payment method.');
+    }
 
     const payment = await this.prisma.payment.create({
       data: {
@@ -104,10 +108,11 @@ export class PaymentsService {
         description: `Enrollment in ${opening.course.titleEn}`,
       },
     });
-
     if (provider === 'STRIPE') {
-      if (!this.stripe) throw new BadRequestException('Online payments are not configured. Please use the manual payment method.');
-      const intent = await this.stripe.paymentIntents.create({
+      if (!stripe) {
+        throw new BadRequestException('Online payments are not configured. Please use the manual payment method.');
+      }
+      const intent = await stripe.paymentIntents.create({
         amount: Math.round(amount * 100),
         currency: opening.currency.toLowerCase(),
         metadata: { paymentId: payment.id, openingId, studentId },

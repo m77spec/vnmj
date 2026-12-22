@@ -185,7 +185,7 @@ export default function TeachingHubPage() {
         setSaving(false);
     };
 
-    const fmtDate = (d?: string | null) => d ? new Date(d).toLocaleDateString(isAr ? 'ar-SA' : 'en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '—';
+    const fmtDate = (d?: string | null) => d ? new Date(d).toLocaleDateString(isAr ? 'ar-SA-u-ca-gregory' : 'en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '—';
     const inputCls = "w-full px-4 py-3 bg-brand-navy-dark border border-white/10 rounded-xl text-white placeholder:text-gray-500 focus:ring-2 focus:ring-brand-gold/40 focus:border-brand-gold/40 outline-none transition";
 
     return (

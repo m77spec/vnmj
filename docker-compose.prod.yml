@@ -1,114 +1,200 @@
-# Production deployment target: self-hosted Docker Compose (alternative: Railway).
+# Production deployment target: self-hosted Docker Compose behind Cloudflare Tunnel.
 # Copy `.env.production.example` to `.env.production`, fill in real values, then:
 #   docker compose --env-file .env.production -f docker-compose.prod.yml up -d --build
-# Set DOMAIN in `.env.production` to your real domain (default yourdomain.com).
+# The origin proxy binds only to host loopback; cloudflared connects to it locally.
 # NOTE: `--env-file .env.production` is required — Compose interpolates ${...}
 # from it AND the services read the same file (env_file), so one file drives config.
 services:
   db:
-    image: postgres:15-alpine
+    image: postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
     restart: always
-    env_file: .env.production
+    cpu_shares: 1024
     environment:
       POSTGRES_USER: ${DB_USER}
       POSTGRES_PASSWORD: ${DB_PASS}
       POSTGRES_DB: ${DB_NAME}
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        case "$${POSTGRES_PASSWORD}" in
+          ""|change_me_strong_password)
+            echo "POSTGRES_PASSWORD must be replaced with a unique random value." >&2
+            exit 1
+            ;;
+        esac
+        if [ "$${#POSTGRES_PASSWORD}" -lt 32 ]; then
+          echo "POSTGRES_PASSWORD must be at least 32 characters." >&2
+          exit 1
+        fi
+        exec docker-entrypoint.sh postgres
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - postgres_data_v18:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${DB_USER} -d ${DB_NAME}"]
       interval: 10s
       timeout: 5s
       retries: 5
     networks:
-      - app-network
+      - data-network
 
   backend:
     build:
       context: .
       dockerfile: Dockerfile
     restart: always
+    cpu_shares: 2048
     env_file: .env.production
     environment:
       # Must match EXPOSE and nginx proxy_pass http://backend:3000/
       - PORT=3000
+      - DENY_ADMIN_AUD=1
+      - ADMIN_SURFACE=0
       # Compose-internal DB hostname (not the host machine's localhost)
       - DATABASE_URL=postgresql://${DB_USER}:${DB_PASS}@db:5432/${DB_NAME}?schema=public
+      - REDIS_URL=redis://redis:6379
     depends_on:
       db:
+        condition: service_healthy
+      redis:
         condition: service_healthy
     volumes:
       - uploads_data:/usr/src/app/uploads
     networks:
       - app-network
+      - data-network
 
-  frontend:
+  backend-admin:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: always
+    cpu_shares: 512
+    env_file: .env.production.admin
+    environment:
+      - PORT=3000
+      - ADMIN_SURFACE=1
+      - DENY_ADMIN_AUD=0
+      - WHATSAPP_DATA_DIR=/usr/src/app/uploads/private/whatsapp
+      - DATABASE_URL=postgresql://${DB_USER}:${DB_PASS}@db:5432/${DB_NAME}?schema=public
+      - REDIS_URL=redis://redis:6379
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - uploads_data:/usr/src/app/uploads
+    networks:
+      - app-network
+      - data-network
+
+  redis:
+    image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    restart: always
+    cpu_shares: 1024
+    command:
+      - redis-server
+      - --save
+      - ""
+      - --appendonly
+      - "no"
+      - --maxmemory
+      - 128mb
+      - --maxmemory-policy
+      - noeviction
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      - data-network
+
+  frontend-learner:
     build:
       context: ./frontend
       dockerfile: Dockerfile
       args:
         # NEXT_PUBLIC_* values are baked into the bundle at build time
-        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-https://${DOMAIN:-yourdomain.com}/api}
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-https://api.yourdomain.com/api}
+        NEXT_PUBLIC_ADMIN_API_URL: ${NEXT_PUBLIC_ADMIN_API_URL:-https://mh2o-admin-api.yourdomain.com}
+        NEXT_PUBLIC_ADMIN_FRONTEND_HOST: ${ADMIN_DOMAIN:-panel-25dfc5e1b24e43c4af73e4c0e2d6e259.laxalab.com}
+        NEXT_PUBLIC_SITE_URL: ${NEXT_PUBLIC_SITE_URL:-https://${DOMAIN:-yourdomain.com}}
+        NEXT_PUBLIC_APP_MODE: learner
     restart: always
-    env_file: .env.production
+    cpu_shares: 2048
     environment:
       - NODE_ENV=production
+      - APP_MODE=learner
     depends_on:
       - backend
+    networks:
+      - app-network
+
+  frontend-admin:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-https://api.yourdomain.com/api}
+        NEXT_PUBLIC_ADMIN_API_URL: ${NEXT_PUBLIC_ADMIN_API_URL:-https://mh2o-admin-api.yourdomain.com}
+        NEXT_PUBLIC_ADMIN_FRONTEND_HOST: ${ADMIN_DOMAIN:-panel-25dfc5e1b24e43c4af73e4c0e2d6e259.laxalab.com}
+        NEXT_PUBLIC_SITE_URL: https://${ADMIN_DOMAIN:-panel-25dfc5e1b24e43c4af73e4c0e2d6e259.laxalab.com}
+        NEXT_PUBLIC_APP_MODE: admin
+    restart: always
+    cpu_shares: 512
+    environment:
+      - NODE_ENV=production
+      - APP_MODE=admin
+    depends_on:
+      - backend-admin
     networks:
       - app-network
 
   nginx:
-    image: nginx:alpine
+    image: nginx:alpine@sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8
     restart: always
     depends_on:
-      - frontend
-      - backend
+      frontend-learner:
+        condition: service_started
+        restart: true
+      frontend-admin:
+        condition: service_started
+        restart: true
+      backend:
+        condition: service_started
+        restart: true
+      backend-admin:
+        condition: service_started
+        restart: true
     ports:
-      - "80:80"
-      - "443:443"
+      - "127.0.0.1:${ORIGIN_PORT:-8080}:80"
+    cpu_shares: 1024
     environment:
-      # nginx entrypoint runs envsubst over *.template files, so DOMAIN here
-      # parametrizes server_name + the letsencrypt certificate paths.
       - DOMAIN=${DOMAIN:-yourdomain.com}
+      - ADMIN_DOMAIN=${ADMIN_DOMAIN:-admin.laxacyber.com}
+      - LEGACY_ADMIN_DOMAIN=${LEGACY_ADMIN_DOMAIN:-}
+      - PUBLIC_API_DOMAIN=${PUBLIC_API_DOMAIN:-api.yourdomain.com}
+      - ADMIN_API_DOMAIN=${ADMIN_API_DOMAIN:-api.yourdomain.com}
+      - ADMIN_API_ALIAS_DOMAIN=${ADMIN_API_ALIAS_DOMAIN:-}
     volumes:
-      - ./nginx:/etc/nginx/templates:ro
-      - certbot_www:/var/www/certbot
-      - certbot_certs:/etc/letsencrypt
+      - ./nginx/nginx.conf.template:/etc/nginx/templates/default.conf.template:ro
     networks:
       - app-network
 
-  # Issues the certificate (once) then renews forever. Initial run:
-  #   docker compose --env-file .env.production -f docker-compose.prod.yml up --build certbot
-  # (ensures the webroot challenge files are served by nginx before exit 0
-  #  triggers Let's Encrypt issuance + nginx reload).
-  certbot:
-    image: certbot/certbot
-    restart: unless-stopped
-    depends_on:
-      - nginx
-    environment:
-      - DOMAIN=${DOMAIN:-yourdomain.com}
-      - CERTBOT_EMAIL=${CERTBOT_EMAIL:?CERTBOT_EMAIL is required in .env.production}
-    volumes:
-      - certbot_www:/var/www/certbot
-      - certbot_certs:/etc/letsencrypt
-    entrypoint: >
-      /bin/sh -c '
-      trap exit TERM;
-      certbot certonly --webroot -w /var/www/certbot -d "$$DOMAIN" -d "www.$$DOMAIN" \
-        --agree-tos --email "$$CERTBOT_EMAIL" -n --keep-until-expiring
-      while :; do
-        sleep 43200 & wait $${!};
-        certbot renew --webroot -w /var/www/certbot;
-      done'
+  # cloudflared runs as an unprivileged host systemd service. Keeping it on
+  # the host lets its origin target be the loopback-only nginx listener above.
 
 volumes:
-  postgres_data:
+  postgres_data_v18:
+    external: true
+    # Keep prior data volumes intact when importing a refreshed database snapshot.
+    name: ${POSTGRES_DATA_VOLUME:-laxalab-postgres18-data}
   uploads_data:
-  certbot_www:
-  certbot_certs:
 
 networks:
   app-network:
+    driver: bridge
+  data-network:
     driver: bridge

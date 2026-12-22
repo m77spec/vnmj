@@ -1,7 +1,17 @@
 import type { MetadataRoute } from 'next';
 import { SITE_URL } from '@/lib/deployment-urls';
+import { isAdminMetadataSurface } from '@/lib/metadata-surface';
 
-export default function robots(): MetadataRoute.Robots {
+export default async function robots(): Promise<MetadataRoute.Robots> {
+  if (await isAdminMetadataSurface()) {
+    return {
+      rules: {
+        userAgent: '*',
+        allow: '/',
+      },
+    };
+  }
+
   return {
     rules: {
       userAgent: '*',

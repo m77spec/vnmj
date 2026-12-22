@@ -5,7 +5,7 @@ import { useFetchData } from '@/lib/useFetchData';
 import { api, getErrorMessage } from '@/lib/api';
 import { useI18n } from '@/lib/i18n-context';
 import toast from 'react-hot-toast';
-import { BadgeDollarSign, Check, Plus, ReceiptText, RefreshCw, Wallet, X } from 'lucide-react';
+import { BadgeDollarSign, Check, Download, Plus, ReceiptText, RefreshCw, Search, Wallet, X } from 'lucide-react';
 import { PageHeader, Badge, BtnSoft, BtnPrimary, type Tone } from '../../components';
 import { formatPrice } from '@/lib/format';
 
@@ -17,6 +17,7 @@ interface Opening {
     courseName: string;
     openingName: string | null;
     currency: string;
+    openingCurrency: string;
     instructor: { id: string; email: string };
     sharePercent: number | null;
     collected: number;
@@ -71,6 +72,8 @@ interface AccountingReport {
 
 const categoryOptions = ['MARKETING', 'PLATFORM', 'SALARIES', 'MATERIALS', 'TRAVEL', 'OFFICE', 'OTHER'];
 const statusTone: Record<ExpenseStatus, Tone> = { DRAFT: 'amber', APPROVED: 'blue', PAID: 'green', REJECTED: 'red' };
+type ExpenseStatusFilter = ExpenseStatus | 'ALL';
+type ExpenseTypeFilter = ExpenseType | 'ALL';
 
 export default function FinanceAccountingPage() {
     const { data, loading, error, refetch } = useFetchData<AccountingReport>('/api/admin/finance/accounting');
@@ -88,11 +91,41 @@ export default function FinanceAccountingPage() {
     const [sharePercent, setSharePercent] = useState('');
     const [paymentRefs, setPaymentRefs] = useState<Record<string, string>>({});
     const [saving, setSaving] = useState(false);
+    const [expenseSearch, setExpenseSearch] = useState('');
+    const [expenseStatusFilter, setExpenseStatusFilter] = useState<ExpenseStatusFilter>('ALL');
+    const [expenseTypeFilter, setExpenseTypeFilter] = useState<ExpenseTypeFilter>('ALL');
 
     const openings = data?.openings || [];
+    const expenses = data?.expenses || [];
+    const filteredExpenses = expenses.filter((expense) => {
+        if (expenseStatusFilter !== 'ALL' && expense.status !== expenseStatusFilter) return false;
+        if (expenseTypeFilter !== 'ALL' && expense.type !== expenseTypeFilter) return false;
+        const query = expenseSearch.trim().toLocaleLowerCase(locale);
+        if (!query) return true;
+        const searchableValues = [
+            expense.title,
+            expense.vendor,
+            expense.notes,
+            expense.currency,
+            expense.paymentReference,
+            expense.instructor?.email,
+            expense.createdBy.email,
+            expense.opening?.course.titleAr,
+            expense.opening?.course.titleEn,
+            expense.opening?.nameAr,
+            expense.opening?.nameEn,
+        ];
+        return searchableValues.some((value) => value?.toLocaleLowerCase(locale).includes(query));
+    });
     const uniqueOpenings = Array.from(new Map(openings.map((opening) => [opening.id, opening])).values());
-    const selectedOpening = openings.find((opening) => opening.id === openingId && opening.currency === currency)
-        || openings.find((opening) => opening.id === openingId);
+    const payoutOpenings = uniqueOpenings.filter((opening) => opening.currency === opening.openingCurrency);
+    const selectedOpening = type === 'INSTRUCTOR_PAYOUT'
+        ? payoutOpenings.find((opening) => opening.id === openingId && opening.currency === currency)
+        : openings.find((opening) => opening.id === openingId && opening.currency === currency)
+            || openings.find((opening) => opening.id === openingId);
+    const availablePayout = selectedOpening
+        ? Math.max(0, selectedOpening.instructorAccrued - selectedOpening.instructorPayoutsReserved)
+        : 0;
     const shareOpening = openings.find((opening) => opening.id === shareOpeningId);
     const currencyOptions = Array.from(new Set(openings.map((opening) => opening.currency).concat((data?.summary || []).map((row) => row.currency))));
 
@@ -105,6 +138,13 @@ export default function FinanceAccountingPage() {
         }
         if (type === 'INSTRUCTOR_PAYOUT' && !selectedOpening) {
             toast.error(isArabic ? 'اختر دفعة الدورة لصرف مستحق المدرّب.' : 'Select a course opening for the instructor payout.');
+            return;
+        }
+        if (type === 'INSTRUCTOR_PAYOUT' && Number(amount) > availablePayout + 0.001) {
+            const payoutCurrency = selectedOpening?.currency ?? currency;
+            toast.error(isArabic
+                ? `المبلغ يتجاوز المتاح للصرف (${money(availablePayout, payoutCurrency)}).`
+                : `Amount exceeds the available payout (${money(availablePayout, payoutCurrency)}).`);
             return;
         }
         setSaving(true);
@@ -176,12 +216,91 @@ export default function FinanceAccountingPage() {
     const money = (value: number, currencyCode: string) => formatPrice(value, { currency: currencyCode, locale });
     const t = (ar: string, en: string) => isArabic ? ar : en;
 
+    const exportReport = () => {
+        if (!data) return;
+
+        const headers = [
+            t('نوع السجل', 'Record type'),
+            t('العملة', 'Currency'),
+            t('الدورة', 'Course'),
+            t('الدفعة', 'Opening'),
+            t('المدرّب', 'Instructor'),
+            t('الحالة', 'Status'),
+            t('التاريخ', 'Date'),
+            t('التصنيف', 'Category'),
+            t('البيان', 'Description'),
+            t('المبلغ', 'Amount'),
+            t('المقبوض', 'Collected'),
+            t('المسترد', 'Refunded'),
+            t('نسبة المدرّب', 'Instructor share'),
+            t('مستحق المدرّب', 'Instructor accrued'),
+            t('مدفوع للمدرّب', 'Instructor paid'),
+            t('محجوز للمدرّب', 'Instructor reserved'),
+            t('المتبقي للمدرّب', 'Instructor remaining'),
+            t('المصروفات التشغيلية', 'Operating expenses'),
+            t('الربح', 'Profit'),
+            t('مرجع الدفع', 'Payment reference'),
+            t('المورد', 'Vendor'),
+            t('ملاحظات', 'Notes'),
+            t('أنشأه', 'Created by'),
+        ];
+        const rows: (string | number | null | undefined)[][] = [];
+
+        for (const summary of data.summary) {
+            rows.push([
+                t('ملخص العملة', 'Currency summary'), summary.currency, null, null, null, null, null, null, null, null,
+                summary.collected, summary.refunded, null, summary.instructorAccrued, summary.instructorPaid, null, null,
+                summary.operatingExpenses, summary.profit, null, null, null, null,
+            ]);
+        }
+        for (const opening of data.openings) {
+            rows.push([
+                t('دفعة دورة', 'Course opening'), opening.currency, opening.courseName, opening.openingName, opening.instructor.email,
+                null, null, null, null, null, opening.collected, opening.refunded, opening.sharePercent,
+                opening.instructorAccrued, opening.instructorPaid, opening.instructorPayoutsReserved,
+                opening.instructorRemaining, opening.operatingExpenses, opening.profit, null, null, null, null,
+            ]);
+        }
+        for (const expense of data.expenses) {
+            rows.push([
+                t('مصروف', 'Expense'), expense.currency,
+                expense.opening?.course.titleAr || expense.opening?.course.titleEn,
+                expense.opening?.nameAr || expense.opening?.nameEn, expense.instructor?.email,
+                statusLabel(expense.status, isArabic), new Date(expense.createdAt).toISOString().slice(0, 10),
+                expense.type === 'INSTRUCTOR_PAYOUT' ? t('مستحق مدرّب', 'Instructor payout') : categoryLabel(expense.category, isArabic),
+                expense.title, Number(expense.amount), null, null, null, null, null, null, null, null, null,
+                expense.paymentReference, expense.vendor, expense.notes, expense.createdBy.email,
+            ]);
+        }
+
+        const escapeCell = (value: string | number | null | undefined) => {
+            if (value === null || value === undefined) return '';
+            const text = String(value);
+            const safeText = typeof value === 'string' && /^[\t\r\n ]*[=+\-@]/.test(text) ? `'${text}` : text;
+            return `"${safeText.replace(/"/g, '""')}"`;
+        };
+        const csv = [headers, ...rows].map((row) => row.map(escapeCell).join(',')).join('\r\n');
+        const url = URL.createObjectURL(new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8' }));
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `finance-accounting-${new Date().toISOString().slice(0, 10)}.csv`;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 0);
+    };
+
     return (
         <div className="space-y-6 animate-fade-in">
             <PageHeader
                 title={t('الحسابات والربحية', 'Accounting & profitability')}
                 subtitle={t('إيرادات كل دفعة، مستحقات المدرّبين، المصروفات، وصافي الربح حسب العملة.', 'Revenue by course opening, instructor entitlements, expenses, and profit—kept separate by currency.')}
-                actions={<BtnSoft icon={RefreshCw} onClick={refresh}>{t('تحديث', 'Refresh')}</BtnSoft>}
+                actions={
+                    <>
+                        <BtnSoft icon={Download} onClick={exportReport} disabled={loading || !data}>{t('تصدير CSV', 'Export CSV')}</BtnSoft>
+                        <BtnSoft icon={RefreshCw} onClick={refresh}>{t('تحديث', 'Refresh')}</BtnSoft>
+                    </>
+                }
             />
 
             {error && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-red-700 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-300">{error}</div>}
@@ -220,7 +339,7 @@ export default function FinanceAccountingPage() {
                             <div className="overflow-x-auto">
                                 <table className="min-w-[900px] w-full text-sm">
                                     <thead className="text-left text-xs text-gray-500 dark:text-gray-400">
-                                        <tr>{[t('الدورة / الدفعة', 'Course / opening'), t('المدرّب', 'Instructor'), t('المقبوض', 'Collected'), t('النسبة', 'Share'), t('المستحق', 'Earned'), t('مدفوع / متبقٍ', 'Paid / remaining'), t('الربح', 'Profit')].map((label) => <th key={label} className="border-b border-gray-200 px-3 py-3 dark:border-white/10">{label}</th>)}</tr>
+                                        <tr>{[t('الدورة / الدفعة', 'Course / opening'), t('المدرّب', 'Instructor'), t('المقبوض', 'Collected'), t('النسبة', 'Share'), t('المستحق', 'Earned'), t('المدفوع / الرصيد', 'Paid / balance'), t('الربح', 'Profit')].map((label) => <th key={label} className="border-b border-gray-200 px-3 py-3 dark:border-white/10">{label}</th>)}</tr>
                                     </thead>
                                     <tbody>
                                         {openings.map((opening) => (
@@ -233,7 +352,13 @@ export default function FinanceAccountingPage() {
                                                 <td className="px-3 py-3 font-bold">{money(opening.collected, opening.currency)}<div className="text-xs font-normal text-gray-500">{t('مسترد', 'Refunded')}: {money(opening.refunded, opening.currency)}</div></td>
                                                 <td className="px-3 py-3">{opening.sharePercent === null ? <Badge tone="amber">{t('غير محددة', 'Unset')}</Badge> : `${opening.sharePercent}%`}</td>
                                                 <td className="px-3 py-3">{money(opening.instructorAccrued, opening.currency)}</td>
-                                                <td className="px-3 py-3">{money(opening.instructorPaid, opening.currency)}<div className="text-xs text-gray-500">{t('متبقٍ', 'Remaining')}: {money(opening.instructorRemaining, opening.currency)}</div>{opening.instructorOverpaid > 0 && <div className="text-xs font-bold text-red-600">{t('زيادة صرف', 'Overpaid')}: {money(opening.instructorOverpaid, opening.currency)}</div>}</td>
+                                                <td className="px-3 py-3">
+                                                    {money(opening.instructorPaid, opening.currency)}
+                                                    <div className="text-xs text-gray-500">{t('متبقٍ بعد المدفوع', 'Remaining after paid')}: {money(opening.instructorRemaining, opening.currency)}</div>
+                                                    <div className="text-xs text-gray-500">{t('محجوز للمسودات والدفعات غير المرفوضة', 'Reserved, including drafts and completed payouts')}: {money(opening.instructorPayoutsReserved, opening.currency)}</div>
+                                                    <div className="text-xs font-bold text-brand-navy dark:text-brand-gold-light">{t('متاح للصرف', 'Available to pay')}: {money(Math.max(0, opening.instructorAccrued - opening.instructorPayoutsReserved), opening.currency)}</div>
+                                                    {opening.instructorOverpaid > 0 && <div className="text-xs font-bold text-red-600">{t('زيادة صرف', 'Overpaid')}: {money(opening.instructorOverpaid, opening.currency)}</div>}
+                                                </td>
                                                 <td className={`px-3 py-3 font-black ${opening.profit < 0 ? 'text-red-600' : 'text-green-700 dark:text-green-400'}`}>{money(opening.profit, opening.currency)}</td>
                                             </tr>
                                         ))}
@@ -291,23 +416,57 @@ export default function FinanceAccountingPage() {
                                     if (opening) setCurrency(opening.currency);
                                 }} className="w-full rounded-xl border border-gray-300 bg-transparent px-3 py-2.5 text-sm dark:border-white/10">
                                     <option value="">{t('اختر دفعة الدورة والمدرّب', 'Choose course opening and instructor')}</option>
-                                    {openings.map((opening) => <option key={`${opening.id}-${opening.currency}`} value={`${opening.id}::${opening.currency}`}>{opening.courseName} — {opening.instructor.email} ({opening.currency})</option>)}
+                                    {payoutOpenings.map((opening) => <option key={`${opening.id}-${opening.currency}`} value={`${opening.id}::${opening.currency}`}>{opening.courseName} — {opening.instructor.email} ({opening.currency})</option>)}
                                 </select>
                             )}
-                            <input required type="number" min="0.01" step="0.01" value={amount} onChange={(event) => setAmount(event.target.value)} placeholder={t('المبلغ', 'Amount')} className="w-full rounded-xl border border-gray-300 bg-transparent px-3 py-2.5 text-sm dark:border-white/10" />
+                            <input required type="number" min="0.01" max={type === 'INSTRUCTOR_PAYOUT' ? availablePayout : undefined} step="0.01" value={amount} onChange={(event) => setAmount(event.target.value)} placeholder={t('المبلغ', 'Amount')} className="w-full rounded-xl border border-gray-300 bg-transparent px-3 py-2.5 text-sm dark:border-white/10" />
                             <textarea maxLength={2000} rows={3} value={notes} onChange={(event) => setNotes(event.target.value)} placeholder={t('ملاحظات أو تفاصيل إضافية', 'Notes or additional details')} className="w-full resize-y rounded-xl border border-gray-300 bg-transparent px-3 py-2.5 text-sm dark:border-white/10" />
-                            {type === 'INSTRUCTOR_PAYOUT' && selectedOpening && <p className="text-xs text-gray-500">{t('المستحق المتاح بعد المسودات والاعتمادات', 'Available after drafts and approvals')}: {money(selectedOpening.instructorRemaining - selectedOpening.instructorPayoutsReserved, selectedOpening.currency)} — {selectedOpening.instructor.email}</p>}
+                            {type === 'INSTRUCTOR_PAYOUT' && selectedOpening && <p className="text-xs text-gray-500">{t('المتاح بعد خصم كل الحجوزات والمدفوعات', 'Available after all reservations and paid payouts')}: {money(availablePayout, selectedOpening.currency)} — {selectedOpening.instructor.email}</p>}
                             <BtnPrimary icon={Plus} type="submit" disabled={saving}>{saving ? t('جارٍ الحفظ...', 'Saving...') : t('حفظ كمسودة', 'Save as draft')}</BtnPrimary>
                         </form>
                     </section>
 
                     <section className="rounded-2xl border border-gray-200 bg-white p-5 dark:border-white/10 dark:bg-brand-navy-dark">
-                        <div className="mb-4 flex items-center justify-between gap-3"><div className="flex items-center gap-2"><Wallet className="text-brand-gold-dark dark:text-brand-gold-light" /><h2 className="text-lg font-black text-brand-navy dark:text-white">{t('سجل المصروفات والصرف', 'Expense & payout ledger')}</h2></div><span className="text-xs text-gray-500">{t('السجل الكامل', 'Full history')}</span></div>
+                        <div className="mb-4 flex flex-wrap items-center justify-between gap-3"><div className="flex items-center gap-2"><Wallet className="text-brand-gold-dark dark:text-brand-gold-light" /><h2 className="text-lg font-black text-brand-navy dark:text-white">{t('سجل المصروفات والصرف', 'Expense & payout ledger')}</h2></div><span className="text-xs text-gray-500">{t(`${filteredExpenses.length} من ${expenses.length} سجل`, `${filteredExpenses.length} of ${expenses.length} records`)}</span></div>
+                        <div className="mb-4 grid gap-2 md:grid-cols-[minmax(220px,1fr)_180px_180px]">
+                            <label className="relative">
+                                <Search size={16} aria-hidden="true" className="absolute start-3 top-1/2 -translate-y-1/2 text-gray-400" />
+                                <input
+                                    type="search"
+                                    value={expenseSearch}
+                                    onChange={(event) => setExpenseSearch(event.target.value)}
+                                    placeholder={t('ابحث بالبيان أو المورد أو الدورة أو المرجع', 'Search description, vendor, course, or reference')}
+                                    aria-label={t('البحث في سجل المصروفات', 'Search expense ledger')}
+                                    className="w-full rounded-xl border border-gray-300 bg-transparent py-2.5 pe-3 ps-9 text-sm dark:border-white/10"
+                                />
+                            </label>
+                            <select
+                                value={expenseStatusFilter}
+                                onChange={(event) => setExpenseStatusFilter(event.target.value as ExpenseStatusFilter)}
+                                aria-label={t('تصفية حسب الحالة', 'Filter by status')}
+                                className="rounded-xl border border-gray-300 bg-transparent px-3 py-2.5 text-sm dark:border-white/10"
+                            >
+                                <option value="ALL">{t('كل الحالات', 'All statuses')}</option>
+                                {(['DRAFT', 'APPROVED', 'PAID', 'REJECTED'] as const).map((status) => (
+                                    <option key={status} value={status}>{statusLabel(status, isArabic)}</option>
+                                ))}
+                            </select>
+                            <select
+                                value={expenseTypeFilter}
+                                onChange={(event) => setExpenseTypeFilter(event.target.value as ExpenseTypeFilter)}
+                                aria-label={t('تصفية حسب النوع', 'Filter by type')}
+                                className="rounded-xl border border-gray-300 bg-transparent px-3 py-2.5 text-sm dark:border-white/10"
+                            >
+                                <option value="ALL">{t('كل الأنواع', 'All types')}</option>
+                                <option value="OPERATING">{t('مصروفات تشغيلية', 'Operating expenses')}</option>
+                                <option value="INSTRUCTOR_PAYOUT">{t('مستحقات المدرّبين', 'Instructor payouts')}</option>
+                            </select>
+                        </div>
                         <div className="overflow-x-auto">
                             <table className="min-w-[980px] w-full text-sm">
                                 <thead className="text-left text-xs text-gray-500 dark:text-gray-400"><tr>{[t('البيان', 'Description'), t('النوع / التصنيف', 'Type / category'), t('الدورة / المستفيد', 'Opening / payee'), t('المبلغ', 'Amount'), t('الحالة', 'Status'), t('الإجراء', 'Action')].map((label) => <th key={label} className="border-b border-gray-200 px-3 py-3 dark:border-white/10">{label}</th>)}</tr></thead>
                                 <tbody>
-                                    {(data?.expenses || []).map((expense) => (
+                                    {filteredExpenses.map((expense) => (
                                         <tr key={expense.id} className="border-b border-gray-100 align-top dark:border-white/5">
                                             <td className="px-3 py-3 font-bold text-brand-navy dark:text-white">{expense.title}<div className="mt-1 text-xs font-normal text-gray-500">{expense.vendor || expense.createdBy.email} · {new Date(expense.createdAt).toLocaleDateString(locale)}</div>{expense.paymentReference && <div className="mt-1 text-xs text-gray-500">{t('مرجع الدفع', 'Payment ref')}: {expense.paymentReference}</div>}</td>
                                             <td className="px-3 py-3">{expense.type === 'INSTRUCTOR_PAYOUT' ? t('مستحق مدرّب', 'Instructor payout') : categoryLabel(expense.category, isArabic)}</td>
@@ -320,7 +479,9 @@ export default function FinanceAccountingPage() {
                                             </td>
                                         </tr>
                                     ))}
-                                    {(data?.expenses || []).length === 0 && <tr><td colSpan={6} className="px-3 py-8 text-center text-gray-500">{t('لا توجد مصروفات. أضف أول مصروف من النموذج أعلاه.', 'No expenses yet. Add the first expense using the form above.')}</td></tr>}
+                                    {filteredExpenses.length === 0 && <tr><td colSpan={6} className="px-3 py-8 text-center text-gray-500">{expenses.length === 0
+                                        ? t('لا توجد مصروفات. أضف أول مصروف من النموذج أعلاه.', 'No expenses yet. Add the first expense using the form above.')
+                                        : t('لا توجد سجلات تطابق البحث أو عوامل التصفية.', 'No records match the search or filters.')}</td></tr>}
                                 </tbody>
                             </table>
                         </div>

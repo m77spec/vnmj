@@ -1,7 +1,7 @@
 import { Injectable, NotFoundException, BadRequestException, ForbiddenException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
-import { Role, Prisma } from '@prisma/client';
+import { EnrollmentStatus, Role, Prisma } from '@prisma/client';
 import { NotificationsService } from '../notifications/notifications.service';
 import { CoursesService } from '../courses/courses.service';
 
@@ -61,7 +61,8 @@ export class TasksService {
     }
 
     /**
-     * The student's enrollment for an opening.
+     * The student's enrollment for an opening. Viewing work preserves access
+     * for pending and reserved students; only submission paths require approval.
      *
      * `Enrollment.openingId` is nullable and rows that predate the column were
      * never backfilled, so an approved student could be matched by nothing
@@ -70,9 +71,12 @@ export class TasksService {
      * several, attaching the student to the wrong one would expose another
      * cohort's work, so that case stays unresolved for a human to fix.
      */
-    private async getEnrollmentId(studentId: string, openingId: string) {
+    private async getEnrollmentId(studentId: string, openingId: string, approvedOnly = false) {
+        const status: EnrollmentStatus | Prisma.EnumEnrollmentStatusFilter = approvedOnly
+            ? EnrollmentStatus.APPROVED
+            : { in: [EnrollmentStatus.APPROVED, EnrollmentStatus.PENDING, EnrollmentStatus.RESERVED] };
         const enrollment = await this.prisma.enrollment.findFirst({
-            where: { studentId, openingId, status: { in: ['APPROVED', 'PENDING', 'RESERVED'] } },
+            where: { studentId, openingId, status },
             orderBy: { createdAt: 'desc' },
         });
         if (enrollment) return enrollment.id;
@@ -84,7 +88,7 @@ export class TasksService {
         if (!opening) return null;
 
         const [legacy] = await this.prisma.enrollment.findMany({
-            where: { studentId, courseId: opening.courseId, openingId: null, status: { in: ['APPROVED', 'PENDING', 'RESERVED'] } },
+            where: { studentId, courseId: opening.courseId, openingId: null, status },
             orderBy: { createdAt: 'desc' },
             take: 1,
         });
@@ -351,7 +355,7 @@ export class TasksService {
     /** Throws unless this student is enrolled in the task's opening. */
     async assertStudentCanSubmit(taskId: string, studentId: string) {
         const task = await this.getTaskOrThrow(taskId);
-        const enrollmentId = await this.getEnrollmentId(studentId, task.openingId);
+        const enrollmentId = await this.getEnrollmentId(studentId, task.openingId, true);
         if (!enrollmentId) throw new ForbiddenException('You are not enrolled in this opening');
         const existing = await this.prisma.taskSubmission.findUnique({
             where: { taskId_enrollmentId: { taskId, enrollmentId } },
@@ -371,7 +375,7 @@ export class TasksService {
         attachmentSize?: number;
     }) {
         const task = await this.getTaskOrThrow(taskId);
-        const enrollmentId = await this.getEnrollmentId(studentId, task.openingId);
+        const enrollmentId = await this.getEnrollmentId(studentId, task.openingId, true);
         if (!enrollmentId) throw new ForbiddenException('You are not enrolled in this opening');
         const existing = await this.prisma.taskSubmission.findUnique({
             where: { taskId_enrollmentId: { taskId, enrollmentId } },

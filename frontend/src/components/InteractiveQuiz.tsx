@@ -111,6 +111,7 @@ export default function InteractiveQuiz({ quizId, enrollmentId, onComplete }: Pr
     const [current, setCurrent] = useState(0);
     const [answers, setAnswers] = useState<Record<string, number[]>>({});
     const [secondsLeft, setSecondsLeft] = useState(0);
+    const [autoSubmitFailed, setAutoSubmitFailed] = useState(false);
     const [result, setResult] = useState<AttemptResult | null>(null);
     const submittingRef = useRef(false);
     const onCompleteRef = useRef(onComplete);
@@ -158,6 +159,7 @@ export default function InteractiveQuiz({ quizId, enrollmentId, onComplete }: Pr
         setCurrent(0);
         setResult(null);
         setSecondsLeft(Math.max(questions.length, 1) * SECONDS_PER_QUESTION);
+        setAutoSubmitFailed(false);
         setPhase('playing');
     };
 
@@ -184,8 +186,8 @@ export default function InteractiveQuiz({ quizId, enrollmentId, onComplete }: Pr
             setResult({ ...data, answersSnapshot: { ...answers } });
             setPrevious({
                 id: data.attempt?.id || '',
-                score: Math.max(previous?.score ?? 0, Number(data.score ?? data.attempt?.score ?? 0)),
-                passed: !!previous?.passed || !!data.passed,
+                score: Number(data.score ?? data.attempt?.score ?? 0),
+                passed: !!data.passed,
                 submittedAt: data.attempt?.submittedAt,
                 attemptsUsed: data.attemptsUsed,
                 attemptsAllowed: data.attemptsAllowed,
@@ -203,6 +205,7 @@ export default function InteractiveQuiz({ quizId, enrollmentId, onComplete }: Pr
             onCompleteRef.current?.(!!data.passed, Number(data.score ?? data.attempt?.score ?? 0));
         } catch (err) {
             toast.error(getErrorMessage(err) || t('common.error'));
+            if (auto) setAutoSubmitFailed(true);
             setPhase('playing');
         } finally {
             submittingRef.current = false;
@@ -216,11 +219,11 @@ export default function InteractiveQuiz({ quizId, enrollmentId, onComplete }: Pr
     }, [phase]);
 
     useEffect(() => {
-        if (phase !== 'playing' || secondsLeft > 0 || questions.length === 0) return;
+        if (phase !== 'playing' || secondsLeft > 0 || questions.length === 0 || autoSubmitFailed) return;
         const t = setTimeout(() => { void doSubmit(true); }, 0);
         return () => clearTimeout(t);
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [secondsLeft, phase, questions.length]);
+    }, [secondsLeft, phase, questions.length, autoSubmitFailed]);
 
     const isMultiple = (q: QuizQuestion) => q.type === 'MULTIPLE_CHOICE' || q.type === 'MULTIPLE';
 

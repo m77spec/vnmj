@@ -2,8 +2,8 @@ node_modules
 dist
 frontend
 uploads
-.env
-.env.production
+.env*
+.secrets/
 .git
 test.http
 *.pdf

@@ -4,13 +4,15 @@ import { usePathname } from 'next/navigation';
 import { useEffect, useRef } from 'react';
 import { ANALYTICS_CONSENT_EVENT, applyConsent, trackEvent, trackPageView } from '@/lib/analytics';
 import { readConsent } from '@/lib/consent';
+import { useAppMode } from '@/lib/app-mode';
 
 export default function AnalyticsTracker() {
     const pathname = usePathname();
+    const appMode = useAppMode();
     const lastTrackedPath = useRef<string | null>(null);
 
     useEffect(() => {
-        if (!pathname) return;
+        if (!pathname || appMode === 'admin') return;
 
         const trackCurrentPage = () => {
             if (lastTrackedPath.current === pathname) return;
@@ -48,7 +50,7 @@ export default function AnalyticsTracker() {
             window.removeEventListener(ANALYTICS_CONSENT_EVENT, onConsentChange);
             document.removeEventListener('click', onClick, true);
         };
-    }, [pathname]);
+    }, [appMode, pathname]);
 
     return null;
 }

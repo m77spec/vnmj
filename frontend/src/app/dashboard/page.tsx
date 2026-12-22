@@ -12,6 +12,7 @@ import LearningAnalytics from '@/components/LearningAnalytics';
 import LearningPathList from '@/components/LearningPathList';
 import AnnouncementBanner from '@/components/AnnouncementBanner';
 import StudentDashboardOverview from '@/components/StudentDashboardOverview';
+import ClassroomQuickActions from '@/components/ClassroomQuickActions';
 
 interface HealthResponse {
     status?: string;
@@ -26,7 +27,7 @@ interface MeProfile {
 
 export default function DashboardPage() {
     const { user } = useAuth();
-    const { t } = useI18n();
+    const { t, locale } = useI18n();
 
     const isStudent = user?.role === 'STUDENT';
     const isInstructor = user?.role === 'INSTRUCTOR';
@@ -48,6 +49,12 @@ export default function DashboardPage() {
             ? t('dashboard.engineer_label')
             : '';
     const displayName = isStudent ? fullName || user.email : `${honorific} ${fullName}`.trim() || user.email;
+    const todayLabel = new Intl.DateTimeFormat(locale === 'ar' ? 'ar-SA-u-ca-gregory' : 'en-US', {
+        weekday: 'long',
+        year: 'numeric',
+        month: 'long',
+        day: 'numeric',
+    }).format(new Date());
 
     const metrics: { label: string; value: string | number; icon: typeof Activity; color: string }[] = [
         {
@@ -95,8 +102,15 @@ export default function DashboardPage() {
                             </>
                         )}
                     </p>
+                    <p className="mt-3 inline-flex rounded-full border border-white/10 bg-white/[0.06] px-3 py-1.5 text-xs font-bold text-gray-300 backdrop-blur-sm">
+                        {todayLabel}
+                    </p>
                 </div>
             </div>
+
+            {(isStudent || isInstructor) && (
+                <ClassroomQuickActions role={isStudent ? 'STUDENT' : 'INSTRUCTOR'} />
+            )}
 
             {isStudent ? (
                 <StudentDashboardOverview />

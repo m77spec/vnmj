@@ -1,6 +1,6 @@
 "use client";
 
-import { startTransition, useEffect, useRef, useState } from 'react';
+import { Suspense, startTransition, useEffect, useRef, useState } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { api, API_BASE_URL, getErrorMessage, isUnauthorized } from '@/lib/api';
@@ -572,7 +572,9 @@ export default function CourseDetailsPage({ initialCourse }: { initialCourse?: C
                     {/* This header is dark in both themes, so the burger follows
                         the bar rather than the page theme -- otherwise the light
                         theme put a navy glyph on a navy strip. */}
-                    <PublicMobileMenu dark />
+                    <Suspense fallback={null}>
+                        <PublicMobileMenu dark />
+                    </Suspense>
                     <div className="hidden sm:flex items-center gap-4">
                         {user ? (
                             <button onClick={() => router.push('/dashboard')} className="bg-brand-gold text-ink-on-gold hover:bg-brand-gold-light px-6 py-2.5 rounded-xl font-bold transition-all duration-300 shadow-md">

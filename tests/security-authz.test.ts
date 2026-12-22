@@ -212,7 +212,7 @@ describe('SECURITY: quiz answers are never handed back', () => {
                 }),
             },
             enrollment: {
-                findUnique: async () => ({ id: 'e1', studentId: 'student-a', courseId: 'course-1' }),
+                findUnique: async () => ({ id: 'e1', studentId: 'student-a', courseId: 'course-1', status: 'APPROVED' }),
             },
             quizAttempt,
             quizAttemptGrant,

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, getErrorMessage } from '@/lib/api';
 import { useI18n } from '@/lib/i18n-context';
 import toast from 'react-hot-toast';
@@ -66,6 +66,8 @@ export default function InstructorGradebook({ openingId }: { openingId: string }
     const isAr = locale === 'ar';
     const [data, setData] = useState<GradebookData | null>(null);
     const [loading, setLoading] = useState(true);
+    const [loadError, setLoadError] = useState<string | null>(null);
+    const hasLoadedData = useRef(false);
     const [savingCategories, setSavingCategories] = useState(false);
     const [savingItems, setSavingItems] = useState(false);
     const [categoryDrafts, setCategoryDrafts] = useState<CategoryDraft[]>([]);
@@ -79,6 +81,8 @@ export default function InstructorGradebook({ openingId }: { openingId: string }
     const [manualMaxScore, setManualMaxScore] = useState('100');
 
     const load = useCallback(async () => {
+        setLoading(true);
+        setLoadError(null);
         try {
             const response = await api.get(`/openings/${openingId}/gradebook`);
             const next = response.data as GradebookData;
@@ -91,11 +95,14 @@ export default function InstructorGradebook({ openingId }: { openingId: string }
                 }))
                 : initialCategories;
             setData(next);
+            hasLoadedData.current = true;
             setItemCategories(Object.fromEntries(next.items.map((item) => [item.id, item.categoryId ?? ''])));
             setCategoryDrafts(nextCategoryDrafts);
             setCategoryDirty(next.categories.length === 0);
         } catch (error) {
-            toast.error(getErrorMessage(error) || (isAr ? 'تعذر تحميل سجل الدرجات' : 'Could not load the gradebook'));
+            const message = getErrorMessage(error) || (isAr ? 'تعذر تحميل سجل الدرجات' : 'Could not load the gradebook');
+            setLoadError(message);
+            if (hasLoadedData.current) toast.error(message);
         } finally {
             setLoading(false);
         }
@@ -318,7 +325,16 @@ export default function InstructorGradebook({ openingId }: { openingId: string }
     })[type];
 
     if (loading && !data) return <div className="flex h-64 items-center justify-center text-accent"><Loader className="animate-spin" size={32} /></div>;
-    if (!data) return null;
+    if (!data) {
+        return (
+            <div className="space-y-3 rounded-2xl border border-red-200 bg-red-50 p-5 text-red-700 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-300" role="alert">
+                <p>{loadError || (isAr ? 'تعذر تحميل سجل الدرجات' : 'Could not load the gradebook')}</p>
+                <button type="button" onClick={() => void load()} disabled={loading} className="rounded-lg border border-current px-3 py-2 text-sm font-bold disabled:opacity-50">
+                    {loading ? (isAr ? 'جارٍ التحميل...' : 'Loading...') : (isAr ? 'إعادة المحاولة' : 'Try again')}
+                </button>
+            </div>
+        );
+    }
 
     return (
         <div className="space-y-5 rounded-3xl border border-line bg-surface-sunken p-4 sm:p-6 lg:p-8">

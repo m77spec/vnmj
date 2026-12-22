@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { api, API_BASE_URL, getErrorMessage } from '@/lib/api';
 import { useFetchData } from '@/lib/useFetchData';
 import { useI18n } from '@/lib/i18n-context';
+import { formatDate, formatDateTime, isAfterDeadline } from '@/lib/format';
 import toast from 'react-hot-toast';
 import {
     Loader, Plus, Pencil, Trash2, X, Check, ClipboardList, ChevronDown, ChevronUp, Mail, Download, Paperclip, Link2, Search, Circle,
@@ -350,7 +351,7 @@ export default function TasksPanel({
                                     <p className="text-xs text-ink-subtle font-semibold mt-0.5">
                                         {moduleLabel(task) ? <span className="text-accent inline-flex items-center gap-1 mr-2"><ClipboardList size={12} />{moduleLabel(task)}</span> : null}
                                         {t('tasks.max_score_label')}: {task.maxScore}
-                                        {task.dueDate ? <> · {t('tasks.due_on')} {new Date(task.dueDate).toLocaleDateString()}</> : null}
+                                        {task.dueDate ? <> · {t('tasks.due_on')} {formatDate(task.dueDate, { locale, timeZone: 'UTC' })}</> : null}
                                         {task.submissions.length > 0 ? <> · {task.submissions.length} {t('tasks.submissions')}</> : null}
                                     </p>
                                 </div>
@@ -412,12 +413,12 @@ export default function TasksPanel({
                                                                 {sub.studentName && sub.studentName !== email && (
                                                                     <span className="text-xs font-semibold text-ink-subtle">{email}</span>
                                                                 )}
-                                                                {task.dueDate && new Date(sub.submittedAt) > new Date(task.dueDate) && (
-                                                                    <span className="px-2 py-0.5 text-[10px] font-bold bg-red-500/10 text-red-800 dark:text-red-400 border border-red-500/20 rounded-full">LATE</span>
+                                                                {isAfterDeadline(sub.submittedAt, task.dueDate) && (
+                                                                    <span className="px-2 py-0.5 text-[10px] font-bold bg-red-500/10 text-red-800 dark:text-red-400 border border-red-500/20 rounded-full">{t('tasks.late')}</span>
                                                                 )}
                                                             </div>
                                                             <span className="text-xs text-ink-subtle font-semibold">
-                                                                {t('tasks.submitted_at')}: {new Date(sub.submittedAt).toLocaleString()}
+                                                                {t('tasks.submitted_at')}: {formatDateTime(sub.submittedAt, { locale })}
                                                             </span>
                                                         </div>
                                                         <div className="text-sm text-ink-muted bg-ink/[0.04] rounded-xl px-4 py-3 mb-3 whitespace-pre-wrap">

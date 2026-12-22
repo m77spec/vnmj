@@ -3,6 +3,7 @@
 import React, { createContext, useContext, useEffect, ReactNode, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
 import { trackEvent } from './analytics';
+import { AUTH_STATE_CHANGE_EVENT } from './auth-events';
 
 export type Role = 'STUDENT' | 'INSTRUCTOR' | 'COURSE_MANAGER' | 'FINANCE' | 'ADMIN';
 
@@ -83,8 +84,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 emitAuthChange();
             }
         };
+        const onAuthStateChange = () => emitAuthChange();
         window.addEventListener('storage', onStorage);
-        return () => window.removeEventListener('storage', onStorage);
+        window.addEventListener(AUTH_STATE_CHANGE_EVENT, onAuthStateChange);
+        return () => {
+            window.removeEventListener('storage', onStorage);
+            window.removeEventListener(AUTH_STATE_CHANGE_EVENT, onAuthStateChange);
+        };
     }, []);
 
     const login = (newToken: string, newUser: User, refreshToken?: string, method: 'password' | 'google' | 'two_factor' = 'password') => {

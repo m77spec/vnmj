@@ -73,3 +73,42 @@ test('receipt alerts are queued only for enabled recipients with valid phone num
     assert.match(createManyArgs.data[0].dedupeKey, /^receipt:enrollment-1:/);
     assert.equal(createManyArgs.skipDuplicates, true);
 });
+
+test('paid receipt PDFs are queued only for enabled WhatsApp recipients', async () => {
+    let createManyArgs: any;
+    const service = new WhatsAppService({
+        whatsAppRecipient: {
+            findMany: async () => [
+                { id: 'finance-1', name: 'Finance', phoneNumber: '+966512345678' },
+                { id: 'invalid-1', name: 'Invalid', phoneNumber: 'bad-number' },
+            ],
+        },
+        whatsAppDelivery: {
+            createMany: async (args: any) => {
+                createManyArgs = args;
+                return { count: args.data.length };
+            },
+        },
+    } as any);
+
+    const queued = await service.enqueuePaymentReceipt({
+        id: 'receipt-1',
+        receiptNumber: 'RCT-20261222-1234ABCD',
+        studentEmail: 'student@example.com',
+        courseTitleAr: 'دورة تجريبية',
+        courseTitleEn: 'Test course',
+        amount: '25.00',
+        currency: 'YER',
+        storageKey: '/uploads/private/payment-receipts/receipt-1.pdf',
+    });
+
+    assert.equal(queued, 1);
+    assert.equal(createManyArgs.data.length, 1);
+    assert.equal(createManyArgs.data[0].phoneNumber, '+966512345678');
+    assert.equal(createManyArgs.data[0].kind, 'PAYMENT_RECEIPT');
+    assert.equal(createManyArgs.data[0].mediaStorageKey, '/uploads/private/payment-receipts/receipt-1.pdf');
+    assert.equal(createManyArgs.data[0].mediaFileName, 'RCT-20261222-1234ABCD.pdf');
+    assert.equal(createManyArgs.data[0].mediaMimeType, 'application/pdf');
+    assert.match(createManyArgs.data[0].dedupeKey, /^payment-receipt:receipt-1:finance-1$/);
+    assert.equal(createManyArgs.skipDuplicates, true);
+});

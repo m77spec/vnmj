@@ -46,7 +46,7 @@ function formatDate(dateStr: string, lang: 'ar' | 'en'): string {
     if (lang === 'en') {
         return d.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
     }
-    return d.toLocaleDateString('ar-SA', { year: 'numeric', month: 'long', day: 'numeric' });
+    return d.toLocaleDateString('ar-SA-u-ca-gregory', { year: 'numeric', month: 'long', day: 'numeric' });
 }
 
 function QRCodeSVG({ url, lang, color = '#12305A' }: { url: string; lang: 'ar' | 'en'; color?: string }) {

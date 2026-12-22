@@ -1,13 +1,12 @@
 "use client";
 
 import { useSyncExternalStore } from 'react';
+import { isAdminFrontendHost } from './deployment-hosts';
 
 export type AppMode = 'admin' | 'learner';
 
-export const ADMIN_FRONTEND_HOST = 'm.o2.h.laxalab.com';
-
 export function appModeForHost(hostname: string, fallback: AppMode = 'learner'): AppMode {
-    return hostname.toLowerCase() === ADMIN_FRONTEND_HOST ? 'admin' : fallback;
+    return isAdminFrontendHost(hostname) ? 'admin' : fallback;
 }
 
 export function useAppMode(): AppMode {

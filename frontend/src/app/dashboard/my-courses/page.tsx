@@ -89,7 +89,12 @@ const enrollmentGroup = (enrollment: Enrollment): EnrollmentFilter => {
 
 export default function MyCoursesPage() {
     const { data: enrollments, loading, error } = useFetchData<Enrollment[]>('/enrollments/my');
-    const { data: gradesData } = useFetchData<GradedEnrollment[]>('/enrollments/my/grades');
+    const {
+        data: gradesData,
+        loading: gradesLoading,
+        error: gradesError,
+        refetch: refetchGrades,
+    } = useFetchData<GradedEnrollment[]>('/enrollments/my/grades');
     const { t, pick, locale } = useI18n();
     const [searchQuery, setSearchQuery] = useState('');
     const [statusFilter, setStatusFilter] = useState<EnrollmentFilter>('ALL');
@@ -179,6 +184,19 @@ export default function MyCoursesPage() {
                 </div>
 
                 {error && <div className="p-4 text-red-600 dark:text-red-400 border border-red-200 dark:border-red-500/20 bg-red-50 dark:bg-red-500/10 rounded-xl mb-6">{error}</div>}
+                {gradesError && (
+                    <div role="alert" className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-red-700 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-400">
+                        <span>{gradesError}</span>
+                        <button
+                            type="button"
+                            onClick={() => void refetchGrades()}
+                            disabled={gradesLoading}
+                            className="rounded-lg border border-current px-3 py-2 text-sm font-bold disabled:opacity-50"
+                        >
+                            {gradesLoading ? t('common.loading') : t('common.retry')}
+                        </button>
+                    </div>
+                )}
 
                 {!loading && dueEnrollments.length > 0 && (
                     <div className="mb-6 p-5 rounded-2xl border border-brand-gold/30 bg-brand-gold/10 flex flex-wrap items-center gap-4 animate-fade-in">
@@ -331,7 +349,7 @@ export default function MyCoursesPage() {
                                         )}
                                         <span>
                                             {t('myCourses.enrolled_on')}{' '}
-                                            {new Date(enrollment.createdAt).toLocaleDateString(locale === 'ar' ? 'ar-SA' : 'en-US')}
+                                            {new Date(enrollment.createdAt).toLocaleDateString(locale === 'ar' ? 'ar-SA-u-ca-gregory' : 'en-US')}
                                         </span>
                                     </div>
 

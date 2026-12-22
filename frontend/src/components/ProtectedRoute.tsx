@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useAuth, Role } from '@/lib/auth-context';
+import { useI18n } from '@/lib/i18n-context';
 
 interface ProtectedRouteProps {
     children: React.ReactNode;
@@ -11,6 +12,7 @@ interface ProtectedRouteProps {
 
 export default function ProtectedRoute({ children, allowedRoles }: ProtectedRouteProps) {
     const { isAuthenticated, user } = useAuth();
+    const { t } = useI18n();
     const router = useRouter();
     const pathname = usePathname();
     const [isReady, setIsReady] = useState(false);
@@ -19,6 +21,9 @@ export default function ProtectedRoute({ children, allowedRoles }: ProtectedRout
     // array is a new reference on each render. Depending on it directly would
     // re-arm the timer on every render; the contents are what actually matter.
     const rolesKey = allowedRoles ? allowedRoles.join(',') : '';
+    const isAuthorized = isAuthenticated && (
+        !rolesKey || (!!user && rolesKey.split(',').includes(user.role))
+    );
 
     useEffect(() => {
         const allowed = rolesKey ? (rolesKey.split(',') as Role[]) : undefined;
@@ -27,7 +32,7 @@ export default function ProtectedRoute({ children, allowedRoles }: ProtectedRout
         const timer = setTimeout(() => {
             if (!isAuthenticated) {
                 const destination = `${pathname}${window.location.search}`;
-                router.push(`/login?redirect=${encodeURIComponent(destination)}`);
+                router.replace(`/login?redirect=${encodeURIComponent(destination)}`);
             } else if (allowed && !user) {
                 // A token with no readable user object: the role cannot be
                 // confirmed, so the safe answer is no.
@@ -49,8 +54,12 @@ export default function ProtectedRoute({ children, allowedRoles }: ProtectedRout
         return () => clearTimeout(timer);
     }, [isAuthenticated, user, rolesKey, router, pathname]);
 
-    if (!isReady) {
-        return <div className="flex items-center justify-center h-screen font-bold text-gray-500">Checking Authorization...</div>;
+    if (!isReady || !isAuthorized) {
+        return (
+            <div className="flex h-screen items-center justify-center font-bold text-gray-500" role="status" aria-live="polite">
+                {t('common.loading')}
+            </div>
+        );
     }
 
     return <>{children}</>;

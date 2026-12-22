@@ -34,6 +34,7 @@ const editPayload = {
     price: 19.99,
     currency: 'YER',
     priceOld: 49.99,
+    reservationDeposit: '5',
     maxStudents: '30',
     refundWindowDays: '3',
     deliveryMode: 'IN_PERSON',
@@ -85,11 +86,16 @@ describe('PATCH /openings/:id input', () => {
         assert.equal(out.maxStudents, 30);
         assert.equal(out.refundWindowDays, 3);
         assert.equal(out.price, 19.99);
+        assert.equal(out.reservationDeposit, 5);
     });
 
     test('every field is optional, so a partial edit still works', async () => {
         const out = await run({ price: 25 });
         assert.deepEqual(Object.keys(out), ['price']);
+    });
+
+    test('reservation deposit must not be negative', async () => {
+        await assert.rejects(() => run({ ...editPayload, reservationDeposit: -1 }), BadRequestException);
     });
 
     test('a refund window outside 0-365 is a 400, not a 500', async () => {

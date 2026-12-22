@@ -1,6 +1,9 @@
 import axios from 'axios';
 import { requestStepUpCode } from './stepup-bridge';
 import { API_BASE_URL } from './deployment-urls';
+import { getLoginRedirectUrl } from './auth-redirect';
+import { AUTH_STATE_CHANGE_EVENT } from './auth-events';
+import { isRefreshCredentialRejected } from './auth-refresh-policy';
 export { API_BASE_URL };
 
 // Extract a human-readable message from any thrown error (axios, Error, unknown)
@@ -91,12 +94,23 @@ function clearAuth() {
     localStorage.removeItem(TOKEN_KEY);
     localStorage.removeItem(REFRESH_KEY);
     localStorage.removeItem(USER_KEY);
+    window.dispatchEvent(new Event(AUTH_STATE_CHANGE_EVENT));
+}
+
+function expireSession() {
+    clearAuth();
+    if (typeof window !== 'undefined') {
+        window.location.replace(getLoginRedirectUrl(window.location.pathname, window.location.search, true));
+    }
 }
 
 async function tryRefresh(): Promise<string | null> {
     if (typeof window === 'undefined') return null;
     const refreshToken = localStorage.getItem(REFRESH_KEY);
-    if (!refreshToken) return null;
+    if (!refreshToken) {
+        expireSession();
+        return null;
+    }
     try {
         const res = await axios.post(`${API_BASE_URL}/auth/refresh`, { refreshToken }, { headers: { 'Content-Type': 'application/json' } });
         const access = res.data?.access_token;
@@ -104,13 +118,11 @@ async function tryRefresh(): Promise<string | null> {
             storeTokens(access, res.data?.refresh_token);
             return access;
         }
-    } catch {
-        // fall through
+    } catch (error) {
+        if (isRefreshCredentialRejected(error)) expireSession();
+        return null;
     }
-    clearAuth();
-    if (typeof window !== 'undefined') {
-        window.location.replace('/login');
-    }
+    expireSession();
     return null;
 }
 

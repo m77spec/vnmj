@@ -92,7 +92,7 @@ function fullUser(over: Record<string, unknown> = {}) {
     };
 }
 
-describe('PHASE 5: privileged roles can manage optional 2FA', () => {
+describe('PHASE 5: privileged roles must use 2FA', () => {
     test('login rejects roles belonging to the other application surface', async () => {
         const previousAdminSurface = process.env.ADMIN_SURFACE;
         const previousDenyAdminAudience = process.env.DENY_ADMIN_AUD;
@@ -126,16 +126,16 @@ describe('PHASE 5: privileged roles can manage optional 2FA', () => {
         }
     });
 
-    test('ADMIN and FINANCE can sign in without 2FA when it is disabled', async () => {
+    test('ADMIN and FINANCE must enroll 2FA before receiving a session', async () => {
         const pwHash = await bcrypt.hash('pw', 4);
         for (const role of [Role.ADMIN, Role.FINANCE]) {
             const { svc } = makeAuthService({
                 user: fullUser({ role, passwordHash: pwHash, twoFactorEnabled: false }),
             });
             const out: any = await svc.login({ email: 'admin@test.test', password: 'pw' } as any);
-            assert.equal(out.requiresTwoFactor, false);
-            assert.equal(out.requiresTwoFactorSetup, undefined);
-            assert.equal(out.access_token, 'tok');
+            assert.equal(out.requiresTwoFactorSetup, true);
+            assert.equal(typeof out.tempToken, 'string');
+            assert.equal(out.access_token, undefined);
         }
     });
 
@@ -149,7 +149,7 @@ describe('PHASE 5: privileged roles can manage optional 2FA', () => {
         assert.equal(out.requiresTwoFactorSetup, undefined);
     });
 
-    test('refresh remains available to privileged accounts with 2FA disabled', async () => {
+    test('refresh refuses privileged accounts until 2FA is enabled', async () => {
         const { svc } = makeAuthService({ user: fullUser({ twoFactorEnabled: false }) });
         (svc as any).prisma.refreshToken.findUnique = async () => ({
             id: 'r1',
@@ -159,12 +159,14 @@ describe('PHASE 5: privileged roles can manage optional 2FA', () => {
             revokedAt: null,
             expiresAt: new Date(Date.now() + 60_000),
         });
-        const out: any = await svc.refresh('raw-token');
-        assert.equal(out.access_token, 'tok');
-        assert.equal(typeof out.refresh_token, 'string');
+        await assert.rejects(
+            () => svc.refresh('raw-token'),
+            (error: unknown) => error instanceof UnauthorizedException
+                && error.message === 'Two-factor authentication setup is required',
+        );
     });
 
-    test('ADMIN and FINANCE can disable 2FA after verifying password and authenticator code', async () => {
+    test('ADMIN and FINANCE cannot disable 2FA', async () => {
         const pwHash = await bcrypt.hash('pw', 4);
         for (const role of [Role.ADMIN, Role.FINANCE]) {
             const secret = generateSecret();
@@ -176,13 +178,16 @@ describe('PHASE 5: privileged roles can manage optional 2FA', () => {
                     twoFactorSecret: secret,
                 }),
             });
-            await svc.disable2FA('u1', 'pw', generateSync({ secret }));
-            assert.equal(getStored().twoFactorEnabled, false);
-            assert.equal(getStored().twoFactorSecret, null);
+            await assert.rejects(
+                () => svc.disable2FA('u1', 'pw', generateSync({ secret })),
+                (error: unknown) => error instanceof ForbiddenException,
+            );
+            assert.equal(getStored().twoFactorEnabled, true);
+            assert.notEqual(getStored().twoFactorSecret, null);
         }
     });
 
-    test('ADMIN and FINANCE can use Google sign-in with 2FA disabled', async () => {
+    test('ADMIN and FINANCE must enroll 2FA after Google sign-in', async () => {
         for (const role of [Role.ADMIN, Role.FINANCE]) {
             const { svc } = makeAuthService({
                 user: fullUser({ role, twoFactorEnabled: false }),
@@ -190,9 +195,9 @@ describe('PHASE 5: privileged roles can manage optional 2FA', () => {
             const out: any = await svc.googleLogin({
                 user: { email: 'admin@test.test', emailVerified: true, providerId: 'google-subject-1' },
             });
-            assert.equal(out.requiresTwoFactor, false);
-            assert.equal(out.requiresTwoFactorSetup, undefined);
-            assert.equal(out.access_token, 'tok');
+            assert.equal(out.requiresTwoFactorSetup, true);
+            assert.equal(typeof out.tempToken, 'string');
+            assert.equal(out.access_token, undefined);
         }
     });
 });

@@ -52,6 +52,11 @@ function validateEnvVars() {
         console.error('Generate a strong secret: node -e "console.log(require(\'crypto\').randomBytes(48).toString(\'hex\'))"\n');
         process.exit(1);
     }
+    if (/change[_-]?me|your[_-]?jwt[_-]?secret|replace[_-]?me|placeholder/i.test(jwtSecret)) {
+        console.error('\nCRITICAL ERROR: JWT_SECRET still contains a placeholder value.');
+        console.error('Generate a random secret before starting the production server.\n');
+        process.exit(1);
+    }
 
     if (process.env.REQUIRE_OBJECT_STORAGE === '1' && !isObjectStorageEnabled()) {
         console.error('\nCRITICAL ERROR: R2 object storage is required but is not configured.');

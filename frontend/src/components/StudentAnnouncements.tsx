@@ -153,7 +153,7 @@ export default function StudentAnnouncements() {
                                     <div className="flex flex-wrap items-center gap-4 text-[10px] text-ink-subtle">
                                         <span className="flex items-center gap-1">
                                             <Calendar size={10} />
-                                            {new Date(a.createdAt).toLocaleDateString(isAr ? 'ar-SA' : 'en-US', {
+                                            {new Date(a.createdAt).toLocaleDateString(isAr ? 'ar-SA-u-ca-gregory' : 'en-US', {
                                                 year: 'numeric', month: 'short', day: 'numeric'
                                             })}
                                         </span>

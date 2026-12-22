@@ -1,6 +1,7 @@
 "use client";
 
 import Link from 'next/link';
+import { Suspense } from 'react';
 import { useI18n } from '@/lib/i18n-context';
 import { useTheme } from '@/lib/theme-context';
 import PublicMobileMenu from '@/components/PublicMobileMenu';
@@ -17,7 +18,9 @@ export default function NotFound() {
                 <BrandLogo className="h-9 w-auto" />
                 <div className="flex items-center gap-4">
                     <ThemeToggle />
-                    <PublicMobileMenu />
+                    <Suspense fallback={null}>
+                        <PublicMobileMenu />
+                    </Suspense>
                 </div>
             </header>
 

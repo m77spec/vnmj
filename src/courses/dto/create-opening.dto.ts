@@ -55,6 +55,13 @@ export class CreateOpeningDto {
     @Min(0)
     priceOld?: number;
 
+    @ApiPropertyOptional({ description: 'Advance amount required to reserve a seat', example: 50 })
+    @Type(() => Number)
+    @IsOptional()
+    @IsNumber()
+    @Min(0)
+    reservationDeposit?: number;
+
     @ApiPropertyOptional({ description: 'Maximum number of students for this opening' })
     @Type(() => Number)
     @IsOptional()

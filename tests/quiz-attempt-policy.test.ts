@@ -8,6 +8,7 @@ function makeHarness(options: {
     extraAttempts?: number;
     previousPasses?: number;
     previousPerfects?: number;
+    enrollmentStatus?: string;
 } = {}) {
     const created: any[] = [];
     const awarded: string[] = [];
@@ -45,7 +46,7 @@ function makeHarness(options: {
                 studentId: 'student-1',
                 courseId: 'course-1',
                 openingId: null,
-                status: 'APPROVED',
+                status: options.enrollmentStatus ?? 'APPROVED',
             }),
         },
         quizAttempt,
@@ -96,6 +97,18 @@ describe('quiz attempt policy', () => {
             },
         );
         assert.equal(harness.created.length, 0);
+    });
+
+    test('rejects quiz attempts for enrollments that are not approved', async () => {
+        for (const enrollmentStatus of ['PENDING', 'RESERVED', 'REJECTED', 'REVOKED']) {
+            const harness = makeHarness({ enrollmentStatus });
+            await assert.rejects(
+                () => harness.service.attempt('quiz-1', 'enrollment-1', correctAnswer, 'student-1'),
+                (error: any) => error.getStatus?.() === 403,
+                `${enrollmentStatus} enrollment must not attempt quizzes`,
+            );
+            assert.equal(harness.created.length, 0);
+        }
     });
 
     test('supports unlimited attempts and does not award repeat perfect-score points', async () => {

@@ -708,6 +708,7 @@ export class CoursesService {
                 refundWindowDays: dto.refundWindowDays ?? null,
                 price: new Prisma.Decimal(dto.price),
                 priceOld: dto.priceOld != null ? new Prisma.Decimal(dto.priceOld) : null,
+                reservationDeposit: dto.reservationDeposit != null ? new Prisma.Decimal(dto.reservationDeposit) : new Prisma.Decimal(0),
                 currency: dto.currency?.trim().toUpperCase() || 'YER',
                 maxStudents: dto.maxStudents ?? null,
                 deliveryMode: resolved.mode,
@@ -954,6 +955,7 @@ export class CoursesService {
         if (dto.refundWindowDays !== undefined) data.refundWindowDays = dto.refundWindowDays ?? null;
         if (dto.price !== undefined) data.price = new Prisma.Decimal(dto.price);
         if (dto.priceOld !== undefined) data.priceOld = dto.priceOld != null ? new Prisma.Decimal(dto.priceOld) : null;
+        if (dto.reservationDeposit !== undefined) data.reservationDeposit = new Prisma.Decimal(dto.reservationDeposit);
         if (dto.currency !== undefined) data.currency = dto.currency.trim().toUpperCase();
         if (dto.maxStudents !== undefined) data.maxStudents = dto.maxStudents ?? null;
         if (dto.announcementStartAt !== undefined) data.announcementStartAt = dto.announcementStartAt as unknown as Date;
@@ -1174,7 +1176,7 @@ export class CoursesService {
         await this.audit.logAction(`Course started for Opening ${openingId}`, undefined, actorId);
         const enrolled = await this.prisma.enrollment.findMany({
             where: { openingId, status: 'APPROVED' },
-            select: { studentId: true },
+            select: { studentId: true, student: { select: { email: true } } },
         });
         const titleAr = opening.nameAr ?? opening.course?.titleAr;
         const titleEn = opening.nameEn ?? opening.course?.titleEn;
@@ -1186,6 +1188,7 @@ export class CoursesService {
             bodyAr: `بدأت الدورة: ${titleAr ?? ''}`,
             bodyEn: `The course "${titleEn ?? ''}" has started.`,
             data: { courseId: opening.courseId, openingId },
+            email: { to: e.student.email },
         }).catch(() => {})));
         return result;
     }

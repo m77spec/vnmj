@@ -194,7 +194,7 @@ export default function InstructorAnnouncements({ openingId }: { openingId: stri
                                     <div className="flex flex-wrap items-center gap-4 text-xs text-ink-subtle">
                                         <span className="flex items-center gap-1">
                                             <Calendar size={12} />
-                                            {new Date(a.createdAt).toLocaleDateString(isAr ? 'ar-SA' : 'en-US', {
+                                            {new Date(a.createdAt).toLocaleDateString(isAr ? 'ar-SA-u-ca-gregory' : 'en-US', {
                                                 year: 'numeric', month: 'short', day: 'numeric'
                                             })}
                                         </span>

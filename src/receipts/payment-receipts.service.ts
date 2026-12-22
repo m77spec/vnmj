@@ -1,5 +1,12 @@
 import { Cron, CronExpression } from '@nestjs/schedule';
-import { ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import {
+    ConflictException,
+    ForbiddenException,
+    Injectable,
+    Logger,
+    NotFoundException,
+    ServiceUnavailableException,
+} from '@nestjs/common';
 import { PaymentStatus, Prisma, Role } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import { existsSync } from 'fs';
@@ -7,6 +14,8 @@ import { join } from 'path';
 import { PrismaService } from '../prisma/prisma.service';
 import { readPrivateUpload, resolvePrivateUpload } from '../common/private-uploads';
 import { removeStoredUpload, storePrivateBuffer } from '../common/upload-storage';
+import { EmailService } from '../email/email.service';
+import { WhatsAppService } from '../whatsapp/whatsapp.service';
 import { TDocumentDefinitions } from 'pdfmake/interfaces';
 
 interface ReceiptSnapshot {
@@ -48,7 +57,11 @@ const FONT_PATHS = [
 export class PaymentReceiptsService {
     private readonly logger = new Logger(PaymentReceiptsService.name);
 
-    constructor(private readonly prisma: PrismaService) {}
+    constructor(
+        private readonly prisma: PrismaService,
+        private readonly email: EmailService,
+        private readonly whatsapp: WhatsAppService,
+    ) {}
 
     async issueForPayment(paymentId: string): Promise<ReceiptSnapshot | null> {
         const existing = await this.prisma.paymentReceipt.findUnique({ where: { paymentId } });
@@ -100,14 +113,11 @@ export class PaymentReceiptsService {
         );
         const deliveredAt = new Date();
 
+        let receipt: ReceiptSnapshot;
         try {
-            return await this.prisma.$transaction(async (tx) => {
-                const receipt = await tx.paymentReceipt.create({
-                    data: {
-                        ...snapshot,
-                        storageKey,
-                        deliveredAt,
-                    },
+            receipt = await this.prisma.$transaction(async (tx) => {
+                const created = await tx.paymentReceipt.create({
+                    data: { ...snapshot, storageKey, deliveredAt },
                 });
                 await tx.notification.create({
                     data: {
@@ -117,24 +127,25 @@ export class PaymentReceiptsService {
                         titleEn: 'Your payment receipt is ready',
                         bodyAr: `تم إصدار سند دفع الدورة ${snapshot.courseTitleAr} بمبلغ ${this.formatAmount(payment.amount, payment.currency)}.`,
                         bodyEn: `Your receipt for ${snapshot.courseTitleEn} (${this.formatAmount(payment.amount, payment.currency)}) is ready to download.`,
-                        data: {
-                            paymentId: payment.id,
-                            receiptId: receipt.id,
-                            receiptNumber,
-                        },
+                        data: { paymentId: payment.id, receiptId: created.id, receiptNumber },
                         dedupeKey: `payment-receipt:${payment.id}`,
                     },
                 });
-                return receipt;
+                return created;
             });
         } catch (error) {
             await this.removeGeneratedFile(storageKey);
             if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
                 const racedReceipt = await this.prisma.paymentReceipt.findUnique({ where: { paymentId } });
-                if (racedReceipt) return racedReceipt;
+                if (racedReceipt) {
+                    await this.deliverReceiptChannels(racedReceipt);
+                    return (await this.prisma.paymentReceipt.findUnique({ where: { id: racedReceipt.id } })) ?? racedReceipt;
+                }
             }
             throw error;
         }
+        await this.deliverReceiptChannels(receipt);
+        return (await this.prisma.paymentReceipt.findUnique({ where: { id: receipt.id } })) ?? receipt;
     }
 
     async myReceipts(studentId: string) {
@@ -174,6 +185,17 @@ export class PaymentReceiptsService {
         });
     }
 
+    async resendEmail(id: string) {
+        const receipt = await this.prisma.paymentReceipt.findUnique({ where: { id } });
+        if (!receipt) throw new NotFoundException('Payment receipt not found');
+        const result = await this.deliverReceiptEmail(id, true);
+        if (result === 'busy') throw new ConflictException('Receipt email delivery is already in progress');
+        if (result === 'failed') {
+            throw new ServiceUnavailableException('Could not send the payment receipt email. Check the delivery error and try again.');
+        }
+        return this.prisma.paymentReceipt.findUnique({ where: { id } });
+    }
+
     async getPdf(id: string, requesterId: string, role: Role) {
         const receipt = await this.prisma.paymentReceipt.findUnique({ where: { id } });
         if (!receipt) throw new NotFoundException('Payment receipt not found');
@@ -187,6 +209,136 @@ export class PaymentReceiptsService {
     @Cron(CronExpression.EVERY_MINUTE)
     async retryMissingReceipts() {
         await this.issueMissingReceipts();
+        await this.retryUndeliveredReceiptEmails();
+    }
+
+    private async deliverReceiptEmail(id: string, force = false): Promise<'sent' | 'already-sent' | 'busy' | 'failed'> {
+        const now = new Date();
+        const retryBefore = new Date(now.getTime() - 5 * 60_000);
+        const staleClaimBefore = new Date(now.getTime() - 10 * 60_000);
+        const claim = await this.prisma.paymentReceipt.updateMany({
+            where: {
+                id,
+                ...(force ? {} : {
+                    emailSentAt: null,
+                    OR: [
+                        { emailLastAttemptAt: null },
+                        { emailLastAttemptAt: { lt: retryBefore } },
+                    ],
+                }),
+                AND: [{
+                    OR: [
+                        { emailClaimedAt: null },
+                        { emailClaimedAt: { lt: staleClaimBefore } },
+                    ],
+                }],
+            },
+            data: {
+                emailClaimedAt: now,
+                emailLastAttemptAt: now,
+                emailAttempts: { increment: 1 },
+            },
+        });
+        if (claim.count !== 1) {
+            const current = await this.prisma.paymentReceipt.findUnique({
+                where: { id },
+                select: { emailSentAt: true },
+            });
+            return current?.emailSentAt && !force ? 'already-sent' : 'busy';
+        }
+
+        const receipt = await this.prisma.paymentReceipt.findUnique({ where: { id } });
+        if (!receipt) throw new NotFoundException('Payment receipt not found');
+        try {
+            const path = await resolvePrivateUpload(receipt.storageKey, ['payment-receipts']);
+            const pdf = await readPrivateUpload(path);
+            const sent = await this.email.sendPaymentReceipt(receipt.studentEmail, {
+                receiptNumber: receipt.receiptNumber,
+                courseTitleAr: receipt.courseTitleAr,
+                courseTitleEn: receipt.courseTitleEn,
+                amount: this.formatAmount(receipt.amount, receipt.currency),
+                currency: receipt.currency,
+                paidAt: new Intl.DateTimeFormat('ar-SA', {
+                    dateStyle: 'long',
+                    timeStyle: 'short',
+                    timeZone: 'UTC',
+                }).format(receipt.paidAt),
+            }, pdf);
+            if (!sent) throw new Error('Configured email provider did not accept the message');
+        } catch (error) {
+            await this.prisma.paymentReceipt.update({
+                where: { id },
+                data: {
+                    emailClaimedAt: null,
+                    emailLastError: (error instanceof Error ? error.message : String(error)).slice(0, 2000),
+                },
+            });
+            this.logger.error(
+                `Could not email payment receipt ${receipt.receiptNumber} to ${receipt.studentEmail}`,
+                error instanceof Error ? error.stack : String(error),
+            );
+            return 'failed';
+        }
+
+        await this.prisma.paymentReceipt.update({
+            where: { id },
+            data: { emailSentAt: new Date(), emailClaimedAt: null, emailLastError: null },
+        });
+        return 'sent';
+    }
+
+    private async deliverReceiptChannels(receipt: ReceiptSnapshot) {
+        await this.deliverReceiptEmail(receipt.id);
+        try {
+            await this.whatsapp.enqueuePaymentReceipt({
+                id: receipt.id,
+                receiptNumber: receipt.receiptNumber,
+                studentEmail: receipt.studentEmail,
+                courseTitleAr: receipt.courseTitleAr,
+                courseTitleEn: receipt.courseTitleEn,
+                amount: receipt.amount,
+                currency: receipt.currency,
+                storageKey: receipt.storageKey,
+            });
+        } catch (error) {
+            this.logger.error(
+                `Could not queue WhatsApp delivery for payment receipt ${receipt.receiptNumber}`,
+                error instanceof Error ? error.stack : String(error),
+            );
+        }
+    }
+
+    private async retryUndeliveredReceiptEmails() {
+        const retryBefore = new Date(Date.now() - 5 * 60_000);
+        const staleClaimBefore = new Date(Date.now() - 10 * 60_000);
+        const receipts = await this.prisma.paymentReceipt.findMany({
+            where: {
+                emailSentAt: null,
+                OR: [
+                    { emailLastAttemptAt: null },
+                    { emailLastAttemptAt: { lt: retryBefore } },
+                ],
+                AND: [{
+                    OR: [
+                        { emailClaimedAt: null },
+                        { emailClaimedAt: { lt: staleClaimBefore } },
+                    ],
+                }],
+            },
+            orderBy: { createdAt: 'asc' },
+            take: 25,
+            select: { id: true },
+        });
+        for (const receipt of receipts) {
+            try {
+                await this.deliverReceiptEmail(receipt.id);
+            } catch (error) {
+                this.logger.error(
+                    `Could not retry payment receipt email ${receipt.id}`,
+                    error instanceof Error ? error.stack : String(error),
+                );
+            }
+        }
     }
 
     private async issueMissingReceipts(where: { studentId?: string } = {}) {

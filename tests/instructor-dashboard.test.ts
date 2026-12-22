@@ -86,7 +86,32 @@ describe('instructor dashboard summary', () => {
             { id: 'opening-2', status: 'ENDED', instructorId: 'instructor-1', instructorGrants: [], course: { id: 'course-2' } },
             { id: 'opening-3', status: 'OPEN', instructorId: 'instructor-1', instructorGrants: [], course: { id: 'course-3' } },
         ];
-        const sessions = [{ id: 'session-1', opening: { id: 'opening-1' } }];
+        const sessions = [
+            {
+                id: 'session-1',
+                meetLink: 'https://session.example/room',
+                opening: {
+                    id: 'opening-1',
+                    nameAr: 'الدفعة الأولى',
+                    nameEn: 'Batch One',
+                    deliveryMode: 'ONLINE',
+                    meetLink: 'https://batch.example/room',
+                    course: { id: 'course-1' },
+                },
+            },
+            {
+                id: 'session-2',
+                meetLink: 'https://session.example/private-room',
+                opening: {
+                    id: 'opening-2',
+                    nameAr: 'حضوري',
+                    nameEn: 'In person',
+                    deliveryMode: 'IN_PERSON',
+                    meetLink: 'https://batch.example/should-not-be-shared',
+                    course: { id: 'course-2' },
+                },
+            },
+        ];
         const { service, calls } = makeService({
             openings,
             enrollments: Array.from({ length: 12 }, (_, index) => ({
@@ -104,7 +129,27 @@ describe('instructor dashboard summary', () => {
         assert.equal(summary.approvedStudentCount, 12);
         assert.equal(summary.ungradedSubmissionCount, 4);
         assert.equal(summary.dueNext7TaskCount, 3);
-        assert.deepEqual(summary.upcomingSessions, sessions);
+        assert.deepEqual(summary.upcomingSessions, [
+            {
+                ...sessions[0],
+                opening: {
+                    id: 'opening-1',
+                    nameAr: 'الدفعة الأولى',
+                    nameEn: 'Batch One',
+                    course: { id: 'course-1' },
+                },
+            },
+            {
+                ...sessions[1],
+                meetLink: null,
+                opening: {
+                    id: 'opening-2',
+                    nameAr: 'حضوري',
+                    nameEn: 'In person',
+                    course: { id: 'course-2' },
+                },
+            },
+        ]);
 
         const openingQuery = calls.find((call) => call.model === 'courseOpening')!.args;
         assert.deepEqual(openingQuery.where, {
@@ -123,6 +168,9 @@ describe('instructor dashboard summary', () => {
         assert.equal(sessionQuery.take, 6);
         assert.ok(sessionQuery.where.scheduledAt.gte instanceof Date);
         assert.deepEqual(sessionQuery.where.opening.course, { contentType: 'LIVE' });
+        assert.equal(sessionQuery.select.meetLink, true);
+        assert.equal(sessionQuery.select.opening.select.meetLink, true);
+        assert.equal(sessionQuery.select.opening.select.deliveryMode, true);
     });
 
     test('reports aggregate per-batch attendance and due-task completion and identify students needing follow-up', async () => {
@@ -190,14 +238,34 @@ describe('instructor dashboard summary', () => {
                 instructorGrants: [{ canViewAnalytics: false, canManageSessions: true }],
                 course: { id: 'course-1' },
             }],
-            sessions: [{ id: 'session-visible', opening: { id: 'opening-assistant' } }],
+            sessions: [{
+                id: 'session-visible',
+                meetLink: null,
+                opening: {
+                    id: 'opening-assistant',
+                    nameAr: 'دفعة المساعد',
+                    nameEn: 'Assistant batch',
+                    deliveryMode: 'ONLINE',
+                    meetLink: 'https://batch.example/assistant-room',
+                    course: { id: 'course-1' },
+                },
+            }],
         });
 
         const summary = await service.getInstructorDashboard('assistant-1');
         assert.equal(summary.openingCount, 1);
         assert.equal(summary.approvedStudentCount, 0);
         assert.deepEqual(summary.openingReports, []);
-        assert.deepEqual(summary.upcomingSessions, [{ id: 'session-visible', opening: { id: 'opening-assistant' } }]);
+        assert.deepEqual(summary.upcomingSessions, [{
+            id: 'session-visible',
+            meetLink: 'https://batch.example/assistant-room',
+            opening: {
+                id: 'opening-assistant',
+                nameAr: 'دفعة المساعد',
+                nameEn: 'Assistant batch',
+                course: { id: 'course-1' },
+            },
+        }]);
         assert.equal(calls.some((call) => call.model === 'enrollment'), false);
         const sessionQuery = calls.find((call) => call.model === 'liveSession')!.args;
         assert.deepEqual(sessionQuery.where.openingId, { in: ['opening-assistant'] });

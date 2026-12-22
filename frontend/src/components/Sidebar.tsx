@@ -1,7 +1,8 @@
 "use client";
 
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import Image from 'next/image';
+import { usePathname, useSearchParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { useAuth } from '@/lib/auth-context';
 import { useI18n } from '@/lib/i18n-context';
@@ -14,9 +15,11 @@ import { LogOut } from 'lucide-react';
 
 export default function Sidebar() {
     const pathname = usePathname();
+    const searchParams = useSearchParams();
     const { user, logout } = useAuth();
     const { t } = useI18n();
     const { dark } = useTheme();
+    const userId = user?.userId;
     const roleKey = (user?.role || '').toUpperCase();
     const isAdminRole = ['ADMIN', 'COURSE_MANAGER', 'FINANCE'].includes(roleKey);
     const [unread, setUnread] = useState(0);
@@ -24,10 +27,10 @@ export default function Sidebar() {
     const [unreadError, setUnreadError] = useState<string | null>(null);
 
     useEffect(() => {
-        if (!user || isAdminRole) return;
+        if (!userId || isAdminRole) return;
         let active = true;
+        let timer: number;
         const load = async () => {
-            setUnreadError(null);
             try {
                 const [msgRes, notifRes] = await Promise.all([
                     api.get('/messages/unread-count'),
@@ -36,15 +39,20 @@ export default function Sidebar() {
                 if (active) {
                     setUnread(msgRes.data?.count ?? 0);
                     setNotificationsUnread(notifRes.data?.count ?? 0);
+                    setUnreadError(null);
                 }
             } catch (error) {
                 if (active) setUnreadError(getErrorMessage(error) || t('common.error'));
+            } finally {
+                if (active) timer = window.setTimeout(() => void load(), 15000);
             }
         };
-        load();
-        const timer = setInterval(load, 15000);
-        return () => { active = false; clearInterval(timer); };
-    }, [user, t, isAdminRole]);
+        void load();
+        return () => {
+            active = false;
+            window.clearTimeout(timer);
+        };
+    }, [userId, t, isAdminRole]);
 
     if (!user) return null;
 
@@ -65,16 +73,19 @@ export default function Sidebar() {
         ...roleSections,
         ...(dedupedPublicLinks.length ? [{ title: t('sidebar.nav_public'), links: dedupedPublicLinks }] : []),
     ];
-    const activeLink = getActiveNavLink(pathname, navigationLinks);
+    const search = searchParams.toString();
+    const activeLink = getActiveNavLink(pathname, navigationLinks, search);
 
     return (
         <aside className={`sticky top-0 hidden h-screen w-[17rem] shrink-0 flex-col justify-between border-e lg:flex ${dark ? 'border-white/10 bg-gradient-to-b from-brand-navy via-[#0e2a52] to-[#0a1e3c]' : 'border-line bg-surface-raised shadow-sm'}`}>
             <div className="flex min-h-0 flex-1 flex-col">
                 <div className="border-b border-line px-5 pb-4 pt-6">
                     <div className="flex flex-col gap-3">
-                        <img
+                        <Image
                             src={dark ? '/logos/LaxaLab_Academy_Horizontal_Reverse.webp' : '/logos/LaxaLab_Academy_Horizontal_Primary.webp'}
                             alt="Laxalab Academy"
+                            width={260}
+                            height={50}
                             className="mx-auto h-10 w-auto object-contain"
                         />
                         <span className={`mx-auto inline-flex items-center gap-2 rounded-full px-3 py-1 text-[10px] font-black uppercase tracking-[0.12em] ${dark ? 'bg-white/5 text-brand-mist' : 'bg-brand-navy/5 text-brand-navy'}`}>
@@ -105,7 +116,7 @@ export default function Sidebar() {
                                 </h2>
                             )}
                             {section.links.map((link) => {
-                                const isActive = isNavLinkActive(pathname, link, navigationLinks);
+                                const isActive = isNavLinkActive(pathname, link, navigationLinks, search);
                                 const Icon = link.icon;
                                 return (
                                     <Link key={link.href} href={link.href} aria-current={isActive ? 'page' : undefined}>
@@ -118,12 +129,12 @@ export default function Sidebar() {
                                             <span className="min-w-0 flex-1 truncate">{link.name}</span>
                                             {link.href === '/dashboard/inbox' && unread > 0 && (
                                                 <span className="ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-brand-gold px-1.5 text-[10px] font-black text-ink-on-gold">
-                                                    {unread}
+                                                    {unread > 99 ? '99+' : unread}
                                                 </span>
                                             )}
                                             {link.href === '/dashboard/notifications' && notificationsUnread > 0 && (
                                                 <span className="ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-brand-gold px-1.5 text-[10px] font-black text-ink-on-gold">
-                                                    {notificationsUnread}
+                                                    {notificationsUnread > 99 ? '99+' : notificationsUnread}
                                                 </span>
                                             )}
                                         </div>

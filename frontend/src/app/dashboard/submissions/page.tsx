@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api, API_BASE_URL, getErrorMessage } from '@/lib/api';
 import { useI18n } from '@/lib/i18n-context';
+import { isAfterDeadline } from '@/lib/format';
 import ProtectedRoute from '@/components/ProtectedRoute';
 import { PageHeader } from '@/app/dashboard/admin/components';
 import toast from 'react-hot-toast';
@@ -224,9 +225,9 @@ export default function SubmissionsInboxPage() {
     };
 
     const fmtDateTime = (v?: string | null) =>
-        v ? new Date(v).toLocaleString(isAr ? 'ar-SA' : 'en-US', { dateStyle: 'medium', timeStyle: 'short' }) : '—';
+        v ? new Date(v).toLocaleString(isAr ? 'ar-SA-u-ca-gregory' : 'en-US', { dateStyle: 'medium', timeStyle: 'short' }) : '—';
     const fmtDate = (v?: string | null) =>
-        v ? new Date(v).toLocaleDateString(isAr ? 'ar-SA' : 'en-US', { dateStyle: 'medium' }) : '—';
+        v ? new Date(v).toLocaleDateString(isAr ? 'ar-SA-u-ca-gregory' : 'en-US', { dateStyle: 'medium' }) : '—';
 
     return (
         <ProtectedRoute allowedRoles={['INSTRUCTOR']}>
@@ -336,7 +337,7 @@ export default function SubmissionsInboxPage() {
                             const batchTitle = pick(opening, 'name') || t('submissionsInbox.no_batch_name');
                             const taskTitle = pick(sub.task, 'title');
                             const description = pick(sub.task, 'description');
-                            const isLate = !!sub.task.dueDate && new Date(sub.submittedAt) > new Date(sub.task.dueDate);
+                            const isLate = isAfterDeadline(sub.submittedAt, sub.task.dueDate);
                             const graded = sub.score != null;
                             const draft = drafts[sub.id];
 

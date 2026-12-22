@@ -1,5 +1,5 @@
 # Stage 1: Build
-FROM node:20-alpine AS builder
+FROM node:22-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400 AS builder
 
 WORKDIR /usr/src/app
 
@@ -23,7 +23,7 @@ COPY . .
 RUN npm run build
 
 # Build the long-running linked-device bridge separately from the API.
-FROM golang:1.26-alpine AS whatsapp-bridge
+FROM golang:1.26-alpine@sha256:4d2cf55d41880773be5cf6ad35fbdd53d3555d44e476a7892594482eac973bbe AS whatsapp-bridge
 WORKDIR /src
 COPY whatsapp-bridge/go.mod ./
 COPY whatsapp-bridge/go.sum ./
@@ -32,7 +32,7 @@ COPY whatsapp-bridge/ ./
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /whatsapp-bridge .
 
 # Stage 2: Production
-FROM node:20-alpine AS production
+FROM node:22-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400 AS production
 
 WORKDIR /usr/src/app
 
@@ -48,6 +48,7 @@ ENV DATABASE_URL="postgresql://user:pass@localhost:5432/db"
 
 COPY package*.json ./
 COPY prisma ./prisma/
+COPY scripts/bootstrap-admin.mjs ./scripts/bootstrap-admin.mjs
 COPY src/receipts/assets/NotoSansArabic.ttf ./receipt-assets/NotoSansArabic.ttf
 COPY src/receipts/assets/OFL.txt ./receipt-assets/OFL.txt
 
@@ -70,15 +71,17 @@ RUN cp -r dist/src/. dist/
 RUN addgroup -g 1001 -S nodejs && \
     adduser -S nestjs -u 1001 -G nodejs && \
     mkdir -p uploads/receipts uploads/cvs uploads/chat uploads/courses uploads/payments uploads/tasks uploads/private/receipts uploads/private/cvs && \
+    mkdir -p node_modules/.prisma && \
     # Give the runtime user write access so Prisma can regenerate its engines
     # (migrations run at container start and may need to write to node_modules)
-    chown -R nestjs:nodejs /usr/src/app && \
-    chmod -R u+w /usr/src/app/node_modules/@prisma
+    chown nestjs:nodejs /usr/src/app /usr/src/app/node_modules && \
+    chown -R nestjs:nodejs /usr/src/app/uploads /usr/src/app/node_modules/@prisma /usr/src/app/node_modules/.prisma && \
+    chmod -R u+w /usr/src/app/node_modules/@prisma /usr/src/app/node_modules/.prisma
 
 # Entrypoint runs as root only to chown the mounted uploads volume, then drops to nestjs
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 COPY docker-start.sh /usr/local/bin/docker-start.sh
-RUN chmod +x /usr/local/bin/docker-entrypoint.sh /usr/local/bin/docker-start.sh
+RUN chmod 755 /usr/local/bin/docker-entrypoint.sh /usr/local/bin/docker-start.sh
 ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
 
 # Expose port (nginx proxies /api/ to backend:3000)

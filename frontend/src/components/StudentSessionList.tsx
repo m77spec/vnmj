@@ -79,7 +79,7 @@ export default function StudentSessionList({
                     : null;
                 const live = now !== null && startsAt.getTime() <= now && (!endsAt || endsAt.getTime() >= now);
                 const finished = now !== null && !!endsAt && endsAt.getTime() < now;
-                const time = (d: Date) => d.toLocaleTimeString(isAr ? 'ar-SA' : 'en-US', { hour: 'numeric', minute: '2-digit' });
+                const time = (d: Date) => d.toLocaleTimeString(isAr ? 'ar-SA-u-ca-gregory' : 'en-US', { hour: 'numeric', minute: '2-digit' });
 
                 return (
                     <div
@@ -97,7 +97,7 @@ export default function StudentSessionList({
                             <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-gray-600 dark:text-gray-400">
                                 <span className="inline-flex items-center gap-1">
                                     <CalendarDays size={12} />
-                                    {startsAt.toLocaleDateString(isAr ? 'ar-SA' : 'en-US', {
+                                    {startsAt.toLocaleDateString(isAr ? 'ar-SA-u-ca-gregory' : 'en-US', {
                                         weekday: 'short', month: 'short', day: 'numeric',
                                     })}
                                 </span>

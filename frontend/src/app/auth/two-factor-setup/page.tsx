@@ -9,7 +9,8 @@ import { useTheme } from '@/lib/theme-context';
 import LanguageSwitcher from '@/components/LanguageSwitcher';
 import BackHomeButton from '@/components/BackHomeButton';
 import BrandLogo from '@/components/BrandLogo';
-import { clearPostAuthRedirect } from '@/lib/auth-redirect';
+import { clearPostAuthRedirect, getPostAuthRedirect } from '@/lib/auth-redirect';
+import { normalizeTotpInput } from '@/lib/totp-code';
 
 export default function TwoFactorSetupPage() {
     return (
@@ -32,7 +33,7 @@ function SetupForm() {
     const { dark } = useTheme();
     const searchParams = useSearchParams();
     const tempToken = searchParams?.get('tempToken') || '';
-    const redirect = searchParams?.get('redirect') || '/dashboard';
+    const redirect = getPostAuthRedirect(searchParams?.get('redirect'));
     const shownError = error || (!tempToken ? t('twoFactorSetup.fail') : '');
 
     useEffect(() => {
@@ -143,7 +144,7 @@ function SetupForm() {
                                     required
                                     className={inputCls}
                                     value={code}
-                                    onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
+                                    onChange={(e) => setCode(normalizeTotpInput(e.target.value))}
                                 />
                             </div>
                             <button type="submit" disabled={submitting} className="w-full py-4 bg-brand-gold hover:bg-brand-gold-light text-brand-navy-dark font-black rounded-xl shadow-md transition disabled:opacity-60">

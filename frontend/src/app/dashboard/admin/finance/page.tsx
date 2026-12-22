@@ -6,7 +6,7 @@ import { useI18n } from '@/lib/i18n-context';
 import { useEffect, useState } from 'react';
 import Image from 'next/image';
 import toast from 'react-hot-toast';
-import { Check, X, FileImage, ExternalLink, RefreshCw, ShieldCheck, Wallet, CreditCard, Save, Tag, RotateCcw, UserRound, CalendarDays, FileText, Download } from 'lucide-react';
+import { Check, X, FileImage, ExternalLink, RefreshCw, ShieldCheck, Wallet, CreditCard, Save, Tag, RotateCcw, UserRound, CalendarDays, FileText, Download, Mail } from 'lucide-react';
 import { PageHeader, Badge, EmptyState, BtnSoft, BtnPrimary, type Tone } from '../components';
 import { formatPrice } from '@/lib/format';
 
@@ -73,6 +73,9 @@ interface PaymentReceipt {
     paymentProvider: string;
     paidAt: string;
     deliveredAt: string;
+    emailSentAt?: string | null;
+    emailAttempts?: number;
+    emailLastError?: string | null;
     createdAt: string;
 }
 
@@ -123,7 +126,7 @@ export default function AdminFinancePage() {
     const { data: enrollments, loading, error, refetch } = useFetchData<Enrollment[]>('/enrollments/all');
     const [activeTab, setActiveTab] = useState<'enrollments' | 'reservations' | 'payments' | 'receipts' | 'refunds'>('enrollments');
     const { data: payments, loading: paymentsLoading, error: paymentsError } = useFetchData<Payment[]>(activeTab === 'payments' ? '/payments' : null);
-    const { data: paymentReceipts, loading: paymentReceiptsLoading, error: paymentReceiptsError } = useFetchData<PaymentReceipt[]>(activeTab === 'receipts' ? '/api/admin/finance/receipts' : null);
+    const { data: paymentReceipts, loading: paymentReceiptsLoading, error: paymentReceiptsError, refetch: refetchPaymentReceipts } = useFetchData<PaymentReceipt[]>(activeTab === 'receipts' ? '/api/admin/finance/receipts' : null);
     const { data: refunds, loading: refundsLoading, error: refundsError, refetch: refetchRefunds } = useFetchData<RefundRequest[]>(activeTab === 'refunds' ? '/refunds' : null);
     const { t, pick, locale } = useI18n();
     const [statusFilter, setStatusFilter] = useState<Filter>('PENDING');
@@ -143,6 +146,7 @@ export default function AdminFinancePage() {
     const [refundReceiptLoading, setRefundReceiptLoading] = useState(false);
     const [refundReceiptError, setRefundReceiptError] = useState<string | null>(null);
     const [downloadingPaymentReceiptId, setDownloadingPaymentReceiptId] = useState<string | null>(null);
+    const [resendingPaymentReceiptId, setResendingPaymentReceiptId] = useState<string | null>(null);
 
     const downloadPaymentReceipt = async (receipt: PaymentReceipt) => {
         setDownloadingPaymentReceiptId(receipt.id);
@@ -153,6 +157,19 @@ export default function AdminFinancePage() {
             toast.error(getErrorMessage(error) || t('finance.receipt_download_failed'));
         } finally {
             setDownloadingPaymentReceiptId(null);
+        }
+    };
+
+    const resendPaymentReceiptEmail = async (receipt: PaymentReceipt) => {
+        setResendingPaymentReceiptId(receipt.id);
+        try {
+            await api.post(`/api/admin/finance/receipts/${encodeURIComponent(receipt.id)}/resend-email`);
+            toast.success(t('finance.receipt_email_resent'));
+            await refetchPaymentReceipts();
+        } catch (error) {
+            toast.error(getErrorMessage(error) || t('finance.receipt_email_resend_failed'));
+        } finally {
+            setResendingPaymentReceiptId(null);
         }
     };
 
@@ -710,6 +727,7 @@ export default function AdminFinancePage() {
                                         <th>{t('finance.col_method')}</th>
                                         <th>{t('finance.receipt_paid_at')}</th>
                                         <th>{t('finance.receipt_delivered_at')}</th>
+                                        <th>{t('finance.receipt_email_status')}</th>
                                         <th>{t('finance.col_actions')}</th>
                                     </tr>
                                 </thead>
@@ -729,16 +747,37 @@ export default function AdminFinancePage() {
                                             </td>
                                             <td className="p-4 text-sm text-gray-500 dark:text-gray-400">{new Date(receipt.paidAt).toLocaleString(locale)}</td>
                                             <td className="p-4 text-sm text-gray-500 dark:text-gray-400">{new Date(receipt.deliveredAt).toLocaleString(locale)}</td>
+                                            <td className="p-4 text-sm">
+                                                <span className={receipt.emailSentAt ? 'font-bold text-emerald-700 dark:text-emerald-300' : 'font-bold text-amber-700 dark:text-amber-300'}>
+                                                    {receipt.emailSentAt ? t('finance.receipt_email_sent') : t('finance.receipt_email_pending')}
+                                                </span>
+                                                {receipt.emailLastError && (
+                                                    <p className="mt-1 max-w-xs truncate text-xs text-red-600 dark:text-red-400" title={receipt.emailLastError}>
+                                                        {receipt.emailLastError}
+                                                    </p>
+                                                )}
+                                            </td>
                                             <td className="p-4">
-                                                <button
-                                                    type="button"
-                                                    onClick={() => void downloadPaymentReceipt(receipt)}
-                                                    disabled={downloadingPaymentReceiptId === receipt.id}
-                                                    className="inline-flex items-center gap-2 rounded-lg border border-gray-200 px-3 py-2 text-xs font-bold text-brand-navy hover:border-brand-gold disabled:opacity-50 dark:border-white/10 dark:text-white"
-                                                >
-                                                    <Download size={14} />
-                                                    {t('finance.download_receipt')}
-                                                </button>
+                                                <div className="flex flex-wrap gap-2">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => void downloadPaymentReceipt(receipt)}
+                                                        disabled={downloadingPaymentReceiptId === receipt.id}
+                                                        className="inline-flex items-center gap-2 rounded-lg border border-gray-200 px-3 py-2 text-xs font-bold text-brand-navy hover:border-brand-gold disabled:opacity-50 dark:border-white/10 dark:text-white"
+                                                    >
+                                                        <Download size={14} />
+                                                        {t('finance.download_receipt')}
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => void resendPaymentReceiptEmail(receipt)}
+                                                        disabled={resendingPaymentReceiptId === receipt.id}
+                                                        className="inline-flex items-center gap-2 rounded-lg border border-gray-200 px-3 py-2 text-xs font-bold text-brand-navy hover:border-brand-gold disabled:opacity-50 dark:border-white/10 dark:text-white"
+                                                    >
+                                                        <Mail size={14} />
+                                                        {t('finance.resend_receipt_email')}
+                                                    </button>
+                                                </div>
                                             </td>
                                         </tr>
                                     ))}

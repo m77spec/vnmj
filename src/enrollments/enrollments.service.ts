@@ -22,6 +22,8 @@ const ROSTER_SELECT = {
     createdAt: true,
     updatedAt: true,
     financeOfficerNotes: true,
+    reservationDepositPaid: true,
+    reservationDepositPaidAt: true,
     student: { select: { id: true, email: true } },
     opening: {
         select: {
@@ -31,6 +33,8 @@ const ROSTER_SELECT = {
             nameAr: true,
             nameEn: true,
             price: true,
+            reservationDeposit: true,
+            currency: true,
         },
     },
     // A student may have several payment attempts over time; only
@@ -430,6 +434,8 @@ export class EnrollmentsService {
                 nameAr: true,
                 nameEn: true,
                 price: true,
+                reservationDeposit: true,
+                currency: true,
                 startDate: true,
                 endDate: true,
                 course: { select: { id: true, titleAr: true, titleEn: true } },
@@ -462,6 +468,8 @@ export class EnrollmentsService {
                 createdAt: e.createdAt,
                 updatedAt: e.updatedAt,
                 financeOfficerNotes: e.financeOfficerNotes,
+                reservationDepositPaid: e.reservationDepositPaid,
+                reservationDepositPaidAt: e.reservationDepositPaidAt,
                 student: e.student,
                 opening: e.opening,
                 payment: e.payments?.[0] ?? null,
@@ -506,12 +514,12 @@ export class EnrollmentsService {
             });
 
             if (existing) {
-                if (existing.status === EnrollmentStatus.REJECTED) {
-                    // Rejected registrations no longer hold a seat. Reclaim
-                    // one before allowing the student to submit a new receipt.
+                if (existing.status === EnrollmentStatus.REJECTED || existing.status === EnrollmentStatus.REVOKED) {
+                    // Rejected and revoked registrations no longer hold a seat.
+                    // Reclaim one before allowing the student to submit a new receipt.
                     await claimSeat(tx, openingId);
                     const retried = await tx.enrollment.updateMany({
-                        where: { id: existing.id, status: EnrollmentStatus.REJECTED },
+                        where: { id: existing.id, status: { in: [EnrollmentStatus.REJECTED, EnrollmentStatus.REVOKED] } },
                         data: {
                             openingId,
                             receiptFileUrl: receiptUrl,
@@ -526,6 +534,14 @@ export class EnrollmentsService {
                     }
                     existing = await tx.enrollment.findUniqueOrThrow({ where: { id: existing.id } });
                 } else if (existing.status === EnrollmentStatus.RESERVED || existing.status === EnrollmentStatus.PENDING) {
+                    if (existing.status === EnrollmentStatus.RESERVED) {
+                        const deposit = Number(opening.reservationDeposit) || 0;
+                        amount = existing.reservationDepositPaid
+                            ? Math.max(0, basePrice - deposit)
+                            : deposit;
+                        normalizedCoupon = existing.reservationDepositPaid ? normalizedCoupon : undefined;
+                        couponId = existing.reservationDepositPaid ? couponId : undefined;
+                    }
                     existing = await tx.enrollment.update({
                         where: { id: existing.id },
                         data: { openingId, receiptFileUrl: receiptUrl, status: EnrollmentStatus.PENDING }
@@ -608,7 +624,7 @@ export class EnrollmentsService {
             where: { studentId_courseId: { studentId, courseId } }
         });
 
-        if (existing) {
+        if (existing && existing.status !== EnrollmentStatus.REVOKED) {
             throw new ConflictException('Already enrolled or reserved');
         }
 
@@ -623,19 +639,40 @@ export class EnrollmentsService {
 
         const enrollment = await this.prisma.$transaction(async (tx) => {
             await claimSeat(tx, opening.id);
+            if (existing) {
+                const retried = await tx.enrollment.updateMany({
+                    where: { id: existing.id, status: EnrollmentStatus.REVOKED },
+                    data: {
+                        openingId: opening.id,
+                        status: EnrollmentStatus.RESERVED,
+                        receiptFileUrl: null,
+                        financeOfficerNotes: null,
+                        reviewedAt: null,
+                        reviewedById: null,
+                    },
+                });
+                if (retried.count !== 1) {
+                    throw new ConflictException('Enrollment status changed. Please refresh and try again');
+                }
+                return tx.enrollment.findUniqueOrThrow({ where: { id: existing.id } });
+            }
             return tx.enrollment.create({
                 data: {
                     courseId,
                     studentId,
                     openingId: opening.id,
-                    status: 'RESERVED',
+                    status: EnrollmentStatus.RESERVED,
                 }
             });
         });
 
         await this.audit.logAction(`Reserved seat in Course ${courseId}`, ipAddress, studentId);
 
-        return enrollment;
+        return {
+            enrollment,
+            reservationDeposit: Number(opening.reservationDeposit) || 0,
+            currency: opening.currency,
+        };
     }
 
     async review(enrollmentId: string, status: EnrollmentStatus, reviewerId: string, ipAddress?: string, notes?: string) {
@@ -649,7 +686,7 @@ export class EnrollmentsService {
                 student: true,
                 course: { select: { id: true, titleAr: true, titleEn: true } },
                 payments: { orderBy: { createdAt: 'desc' } },
-                opening: { select: { id: true, price: true } },
+                opening: { select: { id: true, price: true, reservationDeposit: true, currency: true } },
             },
         });
         if (!enrollment) throw new NotFoundException('Enrollment not found');
@@ -667,6 +704,14 @@ export class EnrollmentsService {
         }
 
         const pendingPayment = enrollment.payments.find(p => p.status === PaymentStatus.PENDING);
+        const deposit = Number(enrollment.opening?.reservationDeposit ?? 0) || 0;
+        const coursePrice = Number(enrollment.opening?.price ?? pendingPayment?.amount ?? 0) || 0;
+        const isDepositPayment = status === EnrollmentStatus.APPROVED
+            && deposit > 0
+            && !enrollment.reservationDepositPaid
+            && !!pendingPayment
+            && Math.abs(Number(pendingPayment.amount) - deposit) < 0.001;
+        const finalEnrollmentStatus = isDepositPayment ? EnrollmentStatus.RESERVED : status;
 
         // The manual payment flow anchors on the pending Payment: approval marks
         // it PAID, rejection marks it REJECTED — in the same transaction as the
@@ -675,7 +720,9 @@ export class EnrollmentsService {
             const result = await tx.enrollment.updateMany({
                 where: { id: enrollmentId, status: EnrollmentStatus.PENDING },
                 data: {
-                    status,
+                    status: finalEnrollmentStatus,
+                    reservationDepositPaid: isDepositPayment ? true : enrollment.reservationDepositPaid,
+                    reservationDepositPaidAt: isDepositPayment ? new Date() : enrollment.reservationDepositPaidAt,
                     financeOfficerNotes: notes?.trim() || null,
                     reviewedAt: new Date(),
                     reviewedById: reviewerId,
@@ -715,7 +762,7 @@ export class EnrollmentsService {
             return tx.enrollment.findUniqueOrThrow({ where: { id: enrollmentId } });
         });
 
-        const decision = status === EnrollmentStatus.APPROVED ? 'approved' : 'rejected';
+        const decision = isDepositPayment ? 'reservation deposit approved' : status === EnrollmentStatus.APPROVED ? 'approved' : 'rejected';
         const targetLabel = `${enrollment.student.email} — ${enrollment.course.titleAr || enrollment.course.titleEn}`.slice(0, 250);
         await this.audit.logAdminActivity({
             action: `Enrollment ${decision}`,
@@ -729,7 +776,7 @@ export class EnrollmentsService {
             route: `/enrollments/${enrollmentId}/review`,
             ipAddress,
             details: {
-                status,
+                status: finalEnrollmentStatus,
                 notes: notes || '',
                 reviewedAt: updated.reviewedAt?.toISOString() || '',
                 paymentId: pendingPayment?.id || '',
@@ -750,16 +797,29 @@ export class EnrollmentsService {
         const courseTitle = enrollment.course.titleEn;
         await this.notifications.notify({
             userId: enrollment.studentId,
-            type: status === EnrollmentStatus.APPROVED ? 'enrollment.approved' : 'enrollment.rejected',
-            titleAr: status === EnrollmentStatus.APPROVED ? 'تمت الموافقة على تسجيلك' : 'تم رفض تسجيلك',
-            titleEn: status === EnrollmentStatus.APPROVED ? 'Enrollment approved' : 'Enrollment rejected',
-            bodyAr: status === EnrollmentStatus.APPROVED
-                ? `تمت الموافقة على تسجيلك في دورة: ${courseTitle}`
-                : `عذراً، تم رفض طلب التسجيل في دورة: ${courseTitle}`,
-            bodyEn: status === EnrollmentStatus.APPROVED
-                ? `Your enrollment in "${courseTitle}" was approved.`
-                : `Sorry, your enrollment in "${courseTitle}" was rejected.`,
-            data: { courseId: enrollment.courseId, enrollmentId },
+            type: isDepositPayment
+                ? 'enrollment.deposit_paid'
+                : status === EnrollmentStatus.APPROVED ? 'enrollment.approved' : 'enrollment.rejected',
+            titleAr: isDepositPayment
+                ? 'تم اعتماد المقدم'
+                : status === EnrollmentStatus.APPROVED ? 'تمت الموافقة على تسجيلك' : 'تم رفض تسجيلك',
+            titleEn: isDepositPayment
+                ? 'Reservation deposit approved'
+                : status === EnrollmentStatus.APPROVED ? 'Enrollment approved' : 'Enrollment rejected',
+            bodyAr: isDepositPayment
+                ? `تم اعتماد المبلغ المقدم لحجزك في دورة: ${courseTitle}. يمكنك الآن إتمام المبلغ المتبقي.`
+                : status === EnrollmentStatus.APPROVED
+                    ? `تمت الموافقة على تسجيلك في دورة: ${courseTitle}`
+                    : `عذراً، تم رفض طلب التسجيل في دورة: ${courseTitle}`,
+            bodyEn: isDepositPayment
+                ? `The reservation deposit for "${courseTitle}" was approved. You can now pay the remaining balance.`
+                : status === EnrollmentStatus.APPROVED
+                    ? `Your enrollment in "${courseTitle}" was approved.`
+                    : `Sorry, your enrollment in "${courseTitle}" was rejected.`,
+            data: { courseId: enrollment.courseId, enrollmentId, reservationDepositPaid: isDepositPayment },
+            email: status === EnrollmentStatus.APPROVED
+                ? { to: enrollment.student.email }
+                : undefined,
         }).catch(() => {});
 
         // Auto-sync batch chat room membership on approval or rejection.

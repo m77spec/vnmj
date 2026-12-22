@@ -1,7 +1,7 @@
 "use client";
 
 import Link from 'next/link';
-import { ReactNode } from 'react';
+import { ReactNode, Suspense } from 'react';
 import { useI18n } from '@/lib/i18n-context';
 import { useAuth } from '@/lib/auth-context';
 import { useTheme } from '@/lib/theme-context';
@@ -59,7 +59,9 @@ export default function MarketingShell({ children, title, subtitle }: { children
                     </Link>
                 </nav>
                 <div className="flex items-center gap-4">
-                    <PublicMobileMenu />
+                    <Suspense fallback={null}>
+                        <PublicMobileMenu />
+                    </Suspense>
                     <div className="hidden sm:flex items-center gap-4">
                         <ThemeToggle />
                         <LanguageSwitcher />

@@ -13,7 +13,9 @@ frontend/build/
 # env files (contain secrets — never commit)
 .env
 .env.production
+.env.production.admin
 .env.local
+.secrets/
 
 # uploaded files
 uploads/
@@ -46,6 +48,9 @@ rotate-*.mjs
 
 # one-time rotated credentials (never commit)
 .seed-creds
+
+# Local deployment bundles may include ignored credentials
+.deploy-*.tgz
 
 # railway
 frontend/.env.production

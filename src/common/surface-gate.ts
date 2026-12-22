@@ -30,6 +30,9 @@ const AUTH_OPEN = [
     '/auth/refresh',
     '/auth/2fa/',
     '/auth/change-password',
+];
+
+const ADMIN_DISABLED_AUTH = [
     '/auth/forgot-password',
     '/auth/reset-password',
     '/auth/google',
@@ -65,6 +68,10 @@ export function surfaceGate(req: Request, res: Response, next: NextFunction): vo
     const path = req.path;
 
     if (process.env.ADMIN_SURFACE === '1') {
+        if (ADMIN_DISABLED_AUTH.some((p) => isOpen(path, p))) {
+            res.status(404).json({ statusCode: 404, error: 'Not Found', message: 'Not Found' });
+            return;
+        }
         if (req.method === 'POST' && path === '/operations/track') {
             next();
             return;

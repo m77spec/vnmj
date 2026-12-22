@@ -485,6 +485,9 @@ export class QuizzesService {
 
     const enrollment = await this.prisma.enrollment.findUnique({ where: { id: enrollmentId } });
     if (!enrollment || enrollment.studentId !== studentId) throw new ForbiddenException('Not your enrollment');
+    if (enrollment.status !== EnrollmentStatus.APPROVED) {
+      throw new ForbiddenException('Enrollment is not approved');
+    }
     if (enrollment.courseId !== quiz.courseId) throw new BadRequestException('Quiz does not belong to this course');
     if (quiz.openingId && enrollment.openingId !== quiz.openingId) throw new ForbiddenException('Quiz does not belong to this opening');
     if (await this.isLessonLockedForStudent(quiz, enrollment.id, enrollment.openingId)) {

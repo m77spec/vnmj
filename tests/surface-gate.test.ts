@@ -92,12 +92,25 @@ describe('ADMIN_SURFACE=1 (admin host)', () => {
             '/auth/refresh',
             '/auth/2fa/setup',
             '/auth/change-password',
-            '/auth/google',
-            '/auth/google/callback',
             '/health',
             '/socket.io/',
         ]) {
             assert.equal(call({ path }).passed, true, `${path} must be reachable anonymously`);
+        }
+    });
+
+    test('Google sign-in and password recovery are unavailable on the admin surface', () => {
+        process.env.ADMIN_SURFACE = '1';
+        for (const path of [
+            '/auth/google',
+            '/auth/google/callback',
+            '/auth/google/failure',
+            '/auth/forgot-password',
+            '/auth/reset-password',
+        ]) {
+            const r = call({ path });
+            assert.equal(r.passed, false, `${path} must be blocked`);
+            assert.equal(r.status, 404, `${path} should not be exposed on the admin surface`);
         }
     });
 

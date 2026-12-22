@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { setStepUpHandler } from '@/lib/stepup-bridge';
 import { useI18n } from '@/lib/i18n-context';
 import { useTheme } from '@/lib/theme-context';
+import { normalizeTotpInput } from '@/lib/totp-code';
 
 // Mounted once in the root layout. When any axios call is answered with
 // 403 + { stepUpRequired: true }, the api interceptor comes here for a fresh
@@ -34,7 +35,7 @@ export default function StepUpProvider() {
     }, []);
 
     const confirm = useCallback(() => {
-        const digits = code.replace(/\D/g, '');
+        const digits = normalizeTotpInput(code);
         if (digits.length !== 6) {
             setInvalid(true);
             return;
@@ -79,7 +80,7 @@ export default function StepUpProvider() {
                         autoFocus
                         className={`mt-1 block w-full px-4 py-3 border rounded-xl focus:ring-2 focus:ring-brand-gold text-center tracking-widest outline-none ${dark ? 'bg-white/5 border-white/10 text-white [color-scheme:dark]' : 'bg-white border-gray-300 text-brand-charcoal'}`}
                         value={code}
-                        onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
+                        onChange={(e) => setCode(normalizeTotpInput(e.target.value))}
                         onKeyDown={(e) => { if (e.key === 'Enter') confirm(); }}
                     />
                 </div>

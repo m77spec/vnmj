@@ -628,7 +628,8 @@ export class GradesService {
         if (!enrollmentId || !assessmentId) {
             throw new BadRequestException('enrollmentId and assessmentId are required');
         }
-        if (score == null || isNaN(score)) {
+        const numericScore = Number(score);
+        if (!Number.isFinite(numericScore)) {
             throw new BadRequestException('A numeric score is required');
         }
 
@@ -638,6 +639,10 @@ export class GradesService {
         ]);
         if (!enrollment) throw new NotFoundException('Enrollment not found');
         if (!assessment) throw new NotFoundException('Assessment not found');
+        const maxScore = Number(assessment.maxScore);
+        if (!Number.isFinite(maxScore) || maxScore <= 0 || numericScore < 0 || numericScore > maxScore) {
+            throw new BadRequestException(`Score must be between 0 and ${maxScore}`);
+        }
         if (enrollment.openingId !== assessment.openingId) {
             throw new BadRequestException('Enrollment and assessment belong to different openings');
         }
@@ -650,10 +655,10 @@ export class GradesService {
 
         const grade = await this.prisma.grade.upsert({
             where: { enrollmentId_assessmentId: { enrollmentId, assessmentId } },
-            update: { score, notes: dto.notes ?? null },
-            create: { enrollmentId, assessmentId, score, notes: dto.notes ?? null },
+            update: { score: numericScore, notes: dto.notes ?? null },
+            create: { enrollmentId, assessmentId, score: numericScore, notes: dto.notes ?? null },
         });
-        await this.audit.logAction(`Set grade ${score} for Enrollment ${enrollmentId} / Assessment ${assessmentId}`, undefined, actorId);
+        await this.audit.logAction(`Set grade ${numericScore} for Enrollment ${enrollmentId} / Assessment ${assessmentId}`, undefined, actorId);
         return grade;
     }
 

@@ -1,7 +1,8 @@
 "use client";
 
 import Link from 'next/link';
-import { useState } from 'react';
+import Image from 'next/image';
+import { Suspense, useEffect, useId, useRef, useState } from 'react';
 import { LogOut, Menu, X } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
 import { useI18n } from '@/lib/i18n-context';
@@ -9,16 +10,29 @@ import { useTheme } from '@/lib/theme-context';
 import LanguageSwitcher from '@/components/LanguageSwitcher';
 import ThemeToggle from '@/components/ThemeToggle';
 import { createPortal } from 'react-dom';
-import { usePathname } from 'next/navigation';
+import { usePathname, useSearchParams } from 'next/navigation';
 import { buildAdminNavLinks, buildNavLinks, buildAuthenticatedPublicNavLinks, buildPublicNavLinks, groupAdminNavLinks, groupInstructorNavLinks, groupStudentNavLinks, isNavLinkActive } from '@/lib/nav-links';
 
 export default function PublicMobileMenu({ dark }: { dark?: boolean }) {
+    return (
+        <Suspense fallback={null}>
+            <PublicMobileMenuContent dark={dark} />
+        </Suspense>
+    );
+}
+
+function PublicMobileMenuContent({ dark }: { dark?: boolean }) {
     const { t } = useI18n();
     const { user, logout } = useAuth();
     const { dark: ctxDark } = useTheme();
     const pathname = usePathname();
+    const searchParams = useSearchParams();
     const isDark = dark ?? ctxDark;
     const [open, setOpen] = useState(false);
+    const navigationId = useId();
+    const menuToggleRef = useRef<HTMLButtonElement>(null);
+    const menuPanelRef = useRef<HTMLDivElement>(null);
+    const closeButtonRef = useRef<HTMLButtonElement>(null);
     const roleKey = (user?.role || '').toUpperCase();
     const isAdminRole = ['ADMIN', 'COURSE_MANAGER', 'FINANCE'].includes(roleKey);
 
@@ -43,28 +57,97 @@ export default function PublicMobileMenu({ dark }: { dark?: boolean }) {
             : groupAdminNavLinks(links, t);
     const publicLinks = user ? buildAuthenticatedPublicNavLinks(t, roleKey) : buildPublicNavLinks(t);
     const navigationLinks = [...links, ...publicLinks];
+    const search = searchParams.toString();
+
+    useEffect(() => {
+        if (!open) return;
+
+        const previousOverflow = document.body.style.overflow;
+        const menuToggle = menuToggleRef.current;
+        const focusFrame = window.requestAnimationFrame(() => closeButtonRef.current?.focus());
+        const handleMenuKeyDown = (event: KeyboardEvent) => {
+            if (event.key === 'Escape') {
+                event.preventDefault();
+                setOpen(false);
+                return;
+            }
+            if (event.key !== 'Tab') return;
+
+            const panel = menuPanelRef.current;
+            if (!panel) return;
+            const focusable = panel.querySelectorAll<HTMLElement>(
+                'a[href], button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])',
+            );
+            const first = focusable[0];
+            const last = focusable[focusable.length - 1];
+            if (!first || !last) {
+                event.preventDefault();
+                panel.focus();
+            } else if (event.shiftKey && (document.activeElement === first || !panel.contains(document.activeElement))) {
+                event.preventDefault();
+                last.focus();
+            } else if (!event.shiftKey && (document.activeElement === last || !panel.contains(document.activeElement))) {
+                event.preventDefault();
+                first.focus();
+            }
+        };
+
+        document.body.style.overflow = 'hidden';
+        document.addEventListener('keydown', handleMenuKeyDown);
+        return () => {
+            window.cancelAnimationFrame(focusFrame);
+            document.body.style.overflow = previousOverflow;
+            document.removeEventListener('keydown', handleMenuKeyDown);
+            menuToggle?.focus();
+        };
+    }, [open]);
 
     return (
         <>
             <button
+                ref={menuToggleRef}
+                type="button"
                 onClick={() => setOpen(true)}
                 className={`lg:hidden p-2 ${tone} transition`}
-                aria-label="Menu"
+                aria-label={t('sidebar.open_menu')}
+                aria-expanded={open}
+                aria-controls={open ? navigationId : undefined}
             >
                 <Menu size={24} />
             </button>
 
 {open && createPortal(
             <div className="fixed inset-0 z-50 lg:hidden">
-                    <div className="fixed inset-0 bg-black/50" onClick={() => setOpen(false)} />
-                    <div className={drawerCls}>
+                    <button
+                        type="button"
+                        aria-label={t('sidebar.close_menu')}
+                        className="fixed inset-0 cursor-default bg-black/50"
+                        onClick={() => setOpen(false)}
+                    />
+                    <div
+                        ref={menuPanelRef}
+                        id={navigationId}
+                        role="dialog"
+                        aria-modal="true"
+                        aria-label={t('sidebar.navigation')}
+                        tabIndex={-1}
+                        className={drawerCls}
+                    >
                         <div className={`p-5 border-b ${dividerCls} flex items-center justify-between`}>
-                            <img
+                            <Image
                                 src={isDark ? '/logos/LaxaLab_Academy_Horizontal_Reverse.webp' : '/logos/LaxaLab_Academy_Horizontal_Primary.webp'}
                                 alt="Laxalab Academy"
+                                width={208}
+                                height={40}
                                 className="h-8 w-auto object-contain"
                             />
-                            <button onClick={() => setOpen(false)} className={closeCls} aria-label="Close">
+                            <button
+                                ref={closeButtonRef}
+                                type="button"
+                                onClick={() => setOpen(false)}
+                                className={closeCls}
+                                aria-label={t('sidebar.close_menu')}
+                            >
                                 <X size={24} />
                             </button>
                         </div>
@@ -86,10 +169,10 @@ export default function PublicMobileMenu({ dark }: { dark?: boolean }) {
                                                 </h2>
                                             )}
                                             {section.links.map((link) => {
-                                                const active = isNavLinkActive(pathname, link, navigationLinks);
+                                                const active = isNavLinkActive(pathname, link, navigationLinks, search);
                                                 const Icon = link.icon;
                                                 return (
-                                                    <Link key={link.href} href={link.href} onClick={() => setOpen(false)} className={`${linkCls} flex items-center gap-3 ${active ? isDark ? 'bg-white/10 text-brand-gold-light' : 'bg-brand-mist text-brand-navy' : ''}`}>
+                                                    <Link key={link.href} href={link.href} onClick={() => setOpen(false)} aria-current={active ? 'page' : undefined} className={`${linkCls} flex items-center gap-3 ${active ? isDark ? 'bg-white/10 text-brand-gold-light' : 'bg-brand-mist text-brand-navy' : ''}`}>
                                                         <Icon size={18} className="shrink-0" />
                                                         <span className="min-w-0 flex-1 truncate">{link.name}</span>
                                                     </Link>
@@ -101,10 +184,10 @@ export default function PublicMobileMenu({ dark }: { dark?: boolean }) {
                                         {t('sidebar.nav_public')}
                                     </h2>
                                     {publicLinks.map((link) => {
-                                        const active = isNavLinkActive(pathname, link, navigationLinks);
+                                        const active = isNavLinkActive(pathname, link, navigationLinks, search);
                                         const Icon = link.icon;
                                         return (
-                                            <Link key={link.href} href={link.href} onClick={() => setOpen(false)} className={`${linkCls} flex items-center gap-3 ${active ? isDark ? 'bg-white/10 text-brand-gold-light' : 'bg-brand-mist text-brand-navy' : ''}`}>
+                                            <Link key={link.href} href={link.href} onClick={() => setOpen(false)} aria-current={active ? 'page' : undefined} className={`${linkCls} flex items-center gap-3 ${active ? isDark ? 'bg-white/10 text-brand-gold-light' : 'bg-brand-mist text-brand-navy' : ''}`}>
                                                 <Icon size={18} className="shrink-0" />
                                                 <span className="min-w-0 flex-1 truncate">{link.name}</span>
                                             </Link>
@@ -121,7 +204,7 @@ export default function PublicMobileMenu({ dark }: { dark?: boolean }) {
                             ) : (
                                 <>
                                     {publicLinks.map((link) => (
-                                        <Link key={link.href} href={link.href} onClick={() => setOpen(false)} className={linkCls}>
+                                        <Link key={link.href} href={link.href} onClick={() => setOpen(false)} aria-current={isNavLinkActive(pathname, link, navigationLinks, search) ? 'page' : undefined} className={linkCls}>
                                             {link.name}
                                         </Link>
                                     ))}

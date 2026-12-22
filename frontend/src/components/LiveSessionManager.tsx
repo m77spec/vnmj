@@ -182,7 +182,7 @@ export default function LiveSessionManager({ openingId }: { openingId: string })
                         const endsAt = s.durationMinutes
                             ? new Date(startsAt.getTime() + s.durationMinutes * 60000)
                             : null;
-                        const time = (d: Date) => d.toLocaleTimeString(isAr ? 'ar-SA' : 'en-US', { hour: 'numeric', minute: '2-digit' });
+                        const time = (d: Date) => d.toLocaleTimeString(isAr ? 'ar-SA-u-ca-gregory' : 'en-US', { hour: 'numeric', minute: '2-digit' });
 
                         return (
                             <div key={s.id} className="bg-brand-navy-dark border border-white/5 rounded-2xl p-5">
@@ -192,7 +192,7 @@ export default function LiveSessionManager({ openingId }: { openingId: string })
                                         <p className="text-xs text-gray-500 mt-1 flex items-center gap-1.5 flex-wrap">
                                             <CalendarDays size={12} />
                                             <span>
-                                                {startsAt.toLocaleDateString(isAr ? 'ar-SA' : 'en-US', {
+                                                {startsAt.toLocaleDateString(isAr ? 'ar-SA-u-ca-gregory' : 'en-US', {
                                                     weekday: 'short', month: 'short', day: 'numeric',
                                                 })}
                                             </span>

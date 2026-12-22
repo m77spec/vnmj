@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-read -r ghcr_token
-if [[ -z "$ghcr_token" || -z "${IMAGE_BACKEND:-}" || -z "${IMAGE_LEARNER:-}" || -z "${IMAGE_ADMIN:-}" || -z "${GHCR_USERNAME:-}" || -z "${RUN_ID:-}" ]]; then
+if ! IFS= read -r ghcr_token; then
+  ghcr_token=
+fi
+if [[ -z "${IMAGE_BACKEND:-}" || -z "${IMAGE_LEARNER:-}" || -z "${IMAGE_ADMIN:-}" || -z "${GHCR_USERNAME:-}" || -z "${RUN_ID:-}" ]]; then
   echo "Deployment credentials or image references are missing." >&2
   exit 2
 fi
@@ -28,8 +30,10 @@ cleanup() {
 }
 trap cleanup EXIT
 
-printf '%s' "$ghcr_token" | docker --config "$docker_config" login ghcr.io \
-  --username "$GHCR_USERNAME" --password-stdin >/dev/null
+if [[ -n "$ghcr_token" ]]; then
+  printf '%s' "$ghcr_token" | docker --config "$docker_config" login ghcr.io \
+    --username "$GHCR_USERNAME" --password-stdin >/dev/null
+fi
 docker --config "$docker_config" pull "$IMAGE_BACKEND"
 docker --config "$docker_config" pull "$IMAGE_LEARNER"
 docker --config "$docker_config" pull "$IMAGE_ADMIN"
@@ -90,7 +94,7 @@ deploy_service() {
         echo "$service health check passed."
         return 0
       fi
-    elif docker exec "$container" wget -qO- --timeout=4 http://127.0.0.1:3000/ >/dev/null 2>&1; then
+    elif docker exec "$container" sh -c 'wget -qO- --timeout=4 "http://$(hostname):3000/" >/dev/null 2>&1'; then
       echo "$service health check passed."
       return 0
     fi

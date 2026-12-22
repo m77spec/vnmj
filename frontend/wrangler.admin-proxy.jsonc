@@ -4,12 +4,6 @@
   "main": "src/admin-proxy/worker.ts",
   "compatibility_date": "2025-03-25",
   "workers_dev": false,
-  "routes": [
-    {
-      "pattern": "m.o2.h.laxalab.com/*",
-      "zone_name": "laxalab.com"
-    }
-  ],
   "vars": {
     "FRONTEND_ORIGIN": "https://laxalab-web-learner-production.up.railway.app"
   },

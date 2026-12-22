@@ -76,10 +76,16 @@ services:
           property: connectionString
       - key: JWT_SECRET
         generateValue: true
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: GOOGLE_CALLBACK_URL
+        value: https://laxalab-api-admin.onrender.com/auth/google/callback
       - key: FRONTEND_URL
-        value: https://m.o2.h.laxalab.com
+        value: https://admin.laxacyber.com
       - key: CORS_ORIGINS
-        value: https://m.o2.h.laxalab.com
+        value: https://admin.laxacyber.com,https://panel-25dfc5e1b24e43c4af73e4c0e2d6e259.laxalab.com
       - key: SENTRY_DSN
         sync: false
       - key: SENTRY_TRACES_SAMPLE_RATE
@@ -140,10 +146,14 @@ services:
         value: production
       - key: NEXT_PUBLIC_APP_MODE
         value: admin
+      - key: NEXT_PUBLIC_ADMIN_FRONTEND_HOST
+        value: admin.laxacyber.com
       - key: NEXT_PUBLIC_API_URL
         value: https://laxalab-api-admin.onrender.com
+      - key: NEXT_PUBLIC_ADMIN_API_URL
+        value: https://laxalab-api-admin.onrender.com
       - key: NEXT_PUBLIC_SITE_URL
-        value: https://m.o2.h.laxalab.com
+        value: https://admin.laxacyber.com
       - key: NEXT_PUBLIC_SENTRY_DSN
         sync: false
       - key: NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE

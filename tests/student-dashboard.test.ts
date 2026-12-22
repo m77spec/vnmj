@@ -96,6 +96,7 @@ describe('student dashboard overview', () => {
                 meetLink: null,
                 liveSessions: [],
             },
+            courseEvaluation: { id: 'evaluation-ended' },
             _count: { lessonProgress: 2 },
         };
         const tasks = [
@@ -177,6 +178,11 @@ describe('student dashboard overview', () => {
                     id: 'enrollment-pending',
                     status: 'PENDING',
                     openingId: 'opening-pending',
+                }, {
+                    ...inPersonEnrollment,
+                    id: 'enrollment-reserved',
+                    status: 'RESERVED',
+                    openingId: 'opening-reserved',
                 }],
             },
             courseOpening: { findMany: async () => [] },
@@ -189,12 +195,15 @@ describe('student dashboard overview', () => {
         assert.deepEqual(dashboard.summary, {
             activeCourseCount: 2,
             completedCourseCount: 1,
+            pendingEnrollmentCount: 1,
+            reservedEnrollmentCount: 1,
             pendingTaskCount: 3,
             overdueTaskCount: 1,
             dueTodayCount: 1,
             dueNext7Count: 1,
             pendingGradingCount: 1,
         });
+        assert.equal(dashboard.courses.find((course) => course.courseId === 'course-ended')?.learningCompleted, true);
         assert.equal(dashboard.courses.find((course) => course.courseId === 'course-online')?.progressPercent, 50);
         assert.deepEqual(dashboard.tasks.map((task) => task.id), [
             'task-overdue',

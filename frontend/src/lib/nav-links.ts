@@ -75,22 +75,49 @@ export function buildAuthenticatedPublicNavLinks(t: (key: string) => string, rol
     )));
 }
 
-export function isNavLinkActive(pathname: string, link: NavLink, links: NavLink[]) {
-    if (pathname === link.href) return true;
-    if (link.href === '/dashboard' || link.href === '/dashboard/admin' || !pathname.startsWith(`${link.href}/`)) {
-        return false;
-    }
-    return !links.some((candidate) =>
-        candidate.href !== link.href
-        && candidate.href.startsWith(`${link.href}/`)
-        && (pathname === candidate.href || pathname.startsWith(`${candidate.href}/`)),
-    );
+function navHref(href: string) {
+    const [path, query = ''] = href.split('?', 2);
+    return { path, query: new URLSearchParams(query) };
 }
 
-export function getActiveNavLink(pathname: string, links: NavLink[]) {
+function queryMatches(required: URLSearchParams, current: URLSearchParams) {
+    return [...required].every(([key, value]) => current.get(key) === value);
+}
+
+export function isNavLinkActive(pathname: string, link: NavLink, links: NavLink[], search = '') {
+    const target = navHref(link.href);
+    const currentQuery = new URLSearchParams(search.startsWith('?') ? search.slice(1) : search);
+    const pathMatches = pathname === target.path || pathname.startsWith(`${target.path}/`);
+    if (!pathMatches || !queryMatches(target.query, currentQuery)) return false;
+
+    if (!target.query.size && links.some((candidate) => {
+        if (candidate.href === link.href) return false;
+        const candidateTarget = navHref(candidate.href);
+        return candidateTarget.path === target.path
+            && candidateTarget.query.size > 0
+            && queryMatches(candidateTarget.query, currentQuery);
+    })) {
+        return false;
+    }
+
+    if (target.path === '/dashboard' || target.path === '/dashboard/admin') {
+        return pathname === target.path;
+    }
+
+    return !links.some((candidate) => {
+        if (candidate.href === link.href) return false;
+        const candidateTarget = navHref(candidate.href);
+        return candidateTarget.path !== target.path
+            && candidateTarget.path.startsWith(`${target.path}/`)
+            && (pathname === candidateTarget.path || pathname.startsWith(`${candidateTarget.path}/`))
+            && queryMatches(candidateTarget.query, currentQuery);
+    });
+}
+
+export function getActiveNavLink(pathname: string, links: NavLink[], search = '') {
     return [...links]
         .sort((left, right) => right.href.length - left.href.length)
-        .find((link) => isNavLinkActive(pathname, link, links));
+        .find((link) => isNavLinkActive(pathname, link, links, search));
 }
 
 export function groupStudentNavLinks(

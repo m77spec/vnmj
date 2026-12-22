@@ -72,6 +72,17 @@ interface FormValues {
     liveSessionsIncluded: boolean; downloadableResources: boolean; lifetimeAccess: boolean; communityAccess: boolean;
 }
 
+interface CoursePayload extends Record<string, unknown> {
+    titleAr: string;
+    titleEn: string;
+    chapters: Array<{
+        titleAr: string;
+        titleEn: string;
+        modules: Array<{ titleAr: string; titleEn: string; [key: string]: unknown }>;
+        [key: string]: unknown;
+    }>;
+}
+
 const LEVELS = ['BEGINNER', 'INTERMEDIATE', 'ADVANCED', 'ALL_LEVELS'] as const;
 
 const CONTENT_TYPES = ['LIVE', 'RECORDED'] as const;
@@ -160,6 +171,8 @@ export default function CourseForm({ courseId }: { courseId?: string }) {
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [uploadingMedia, setUploadingMedia] = useState(false);
     const [loadingInit, setLoadingInit] = useState(!!courseId);
+    const [initLoadFailed, setInitLoadFailed] = useState(false);
+    const [loadAttempt, setLoadAttempt] = useState(0);
 
     const [coverUrl, setCoverUrl] = useState('');
     const [videoFileUrl, setVideoFileUrl] = useState('');
@@ -177,15 +190,22 @@ export default function CourseForm({ courseId }: { courseId?: string }) {
     const [currentStep, setCurrentStep] = useState(0);
     const [draftCourseId, setDraftCourseId] = useState<string | undefined>(courseId);
     const draftSaveInProgress = useRef(false);
+    const submissionInProgress = useRef(false);
 
     const { register, handleSubmit, formState: { errors }, reset, watch } = useForm<FormValues>({
         defaultValues: buildValues(undefined),
     });
 
     useEffect(() => {
-        if (!courseId) return;
+        if (!courseId) {
+            setLoadingInit(false);
+            setInitLoadFailed(false);
+            return;
+        }
         let active = true;
         const load = async () => {
+            setLoadingInit(true);
+            setInitLoadFailed(false);
             try {
                 const res = await api.get(`/courses/${courseId}`, { params: { includeUnpublished: true } });
                 const data = res.data as CourseInitial;
@@ -207,6 +227,7 @@ export default function CourseForm({ courseId }: { courseId?: string }) {
                     modules: (ch.modules || []).map(toModuleDraft),
                 })));
             } catch {
+                setInitLoadFailed(true);
                 toast.error(t('courseDetail.failed_load'));
             } finally {
                 if (active) setLoadingInit(false);
@@ -214,7 +235,7 @@ export default function CourseForm({ courseId }: { courseId?: string }) {
         };
         load();
         return () => { active = false; };
-    }, [courseId, t, reset]);
+    }, [courseId, t, reset, loadAttempt]);
 
     const uploadFile = async (file: File, kind: string) => {
         const fd = new FormData();
@@ -274,10 +295,10 @@ export default function CourseForm({ courseId }: { courseId?: string }) {
         }
     };
 
-    const buildCoursePayload = (data: FormValues) => {
+    const buildCoursePayload = (data: FormValues): CoursePayload => {
         const num = (v: string) => (v !== '' && v !== null && v !== undefined ? Number(v) : null);
         const isLive = data.contentType !== 'RECORDED';
-        const payload: Record<string, unknown> = {
+        const payload: CoursePayload = {
                 titleAr: data.titleAr,
                 titleEn: data.titleEn,
                 excerptAr: data.excerptAr || null,
@@ -335,6 +356,7 @@ export default function CourseForm({ courseId }: { courseId?: string }) {
     };
 
     const saveDraft = async (showToast = false) => {
+        if (submissionInProgress.current || (courseId && initLoadFailed)) return;
         const values = watch();
         const hasContent = Object.values(values).some(value => typeof value === 'string' ? value.trim() !== '' : value !== false && value !== undefined)
             || coverUrl || videoFileUrl || gallery.length || objectives.length || prerequisites.length || audiences.length || faqs.length || chapters.length;
@@ -345,11 +367,11 @@ export default function CourseForm({ courseId }: { courseId?: string }) {
             const payload = buildCoursePayload(values);
             payload.titleAr = String(payload.titleAr || '').trim() || 'مسودة دورة جديدة';
             payload.titleEn = String(payload.titleEn || '').trim() || 'New Course Draft';
-            payload.chapters = (payload.chapters as any[] || []).map((chapter) => ({
+            payload.chapters = payload.chapters.map((chapter) => ({
                 ...chapter,
                 titleAr: String(chapter.titleAr || '').trim() || 'مسودة فصل',
                 titleEn: String(chapter.titleEn || '').trim() || 'Draft Chapter',
-                modules: (chapter.modules || []).map((module: any) => ({
+                modules: chapter.modules.map((module) => ({
                     ...module,
                     titleAr: String(module.titleAr || '').trim() || 'مسودة درس',
                     titleEn: String(module.titleEn || '').trim() || 'Draft Lesson',
@@ -371,6 +393,13 @@ export default function CourseForm({ courseId }: { courseId?: string }) {
     };
 
     const onSubmit = async (data: FormValues) => {
+        if (courseId && initLoadFailed) return;
+        if (submissionInProgress.current) return;
+        if (draftSaveInProgress.current) {
+            toast.error(t('common.error'));
+            return;
+        }
+        submissionInProgress.current = true;
         setIsSubmitting(true);
         try {
             const payload = buildCoursePayload(data);
@@ -386,6 +415,7 @@ export default function CourseForm({ courseId }: { courseId?: string }) {
         } catch (err) {
             toast.error(getErrorMessage(err) || t('createCourse.failed'));
         } finally {
+            submissionInProgress.current = false;
             setIsSubmitting(false);
         }
     };
@@ -427,6 +457,17 @@ export default function CourseForm({ courseId }: { courseId?: string }) {
         // Drafts should also react to uploaded media and course structure changes.
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [coverUrl, videoFileUrl, gallery, objectives, prerequisites, audiences, faqs, chapters, draftCourseId]);
+
+    if (initLoadFailed) {
+        return (
+            <div role="alert" className="space-y-4 p-8 text-center text-red-600">
+                <p>{t('courseDetail.failed_load')}</p>
+                <button type="button" onClick={() => setLoadAttempt((attempt) => attempt + 1)} className="rounded-lg border border-current px-4 py-2 font-bold">
+                    {t('common.retry')}
+                </button>
+            </div>
+        );
+    }
 
     if (loadingInit) {
         return <div className="min-h-screen flex items-center justify-center text-brand-navy"><Loader className="animate-spin" size={48} /></div>;

@@ -9,7 +9,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { CreateFinanceExpenseDto } from './dto/accounting.dto';
-import { calculateCourseProfit, calculateInstructorEntitlement } from './accounting.math';
+import { calculateCourseProfit, calculateInstructorEntitlement, calculateNetCollected } from './accounting.math';
 
 export interface CreateCouponInput {
     name: string;
@@ -60,18 +60,23 @@ export class FinanceService {
     ) { }
 
     async getPaymentReport() {
-        const [totalPayments, revenueSum, statusCounts] = await Promise.all([
+        const [totalPayments, revenueSum, refundSum, statusCounts] = await Promise.all([
             this.prisma.payment.count(),
-            this.prisma.payment.aggregate({ _sum: { amount: true }, where: { status: 'PAID' } }),
+            this.prisma.payment.aggregate({ _sum: { amount: true }, where: { status: { in: ['PAID', 'REFUNDED'] } } }),
+            this.prisma.payment.aggregate({ _sum: { amount: true }, where: { status: 'REFUNDED' } }),
             this.prisma.payment.groupBy({ by: ['status'], _count: true }),
         ]);
 
         const statusMap: Record<string, number> = {};
         statusCounts.forEach((s: { status: string; _count: number }) => { statusMap[s.status] = s._count; });
 
+        const grossRevenue = Number(revenueSum._sum.amount || 0);
+        const totalRefunded = Number(refundSum._sum.amount || 0);
         return {
             totalPayments,
-            totalRevenue: Number(revenueSum._sum.amount || 0),
+            totalRevenue: calculateNetCollected(grossRevenue, totalRefunded),
+            grossRevenue,
+            totalRefunded,
             statusCounts: statusMap,
         };
     }
@@ -166,14 +171,15 @@ export class FinanceService {
                     if (payment.status === 'PAID') collected += Number(payment.amount);
                     else refunded += Number(payment.amount);
                 }
+                const netCollected = calculateNetCollected(collected, refunded);
                 const instructorAccrued = sharePercent === null
                     ? 0
-                    : calculateInstructorEntitlement(collected, sharePercent);
+                    : calculateInstructorEntitlement(netCollected, sharePercent);
                 const totals = currencyTotals(currency);
-                totals.collected += collected;
+                totals.collected += netCollected;
                 totals.refunded += refunded;
                 totals.instructorAccrued += instructorAccrued;
-                if (sharePercent === null) totals.unconfiguredInstructorRevenue += collected;
+                if (sharePercent === null) totals.unconfiguredInstructorRevenue += netCollected;
 
                 const currencyExpenses = openingExpenses.filter((expense) => expense.currency === currency);
                 const operatingExpenses = currencyExpenses
@@ -191,12 +197,13 @@ export class FinanceService {
 
                 return {
                     id: opening.id,
+                    openingCurrency: opening.currency,
                     courseName: opening.course.titleAr || opening.course.titleEn,
                     openingName: opening.nameAr || opening.nameEn,
                     currency,
                     instructor: opening.instructor,
                     sharePercent,
-                    collected,
+                    collected: netCollected,
                     refunded,
                     instructorAccrued,
                     instructorPaid,
@@ -205,7 +212,7 @@ export class FinanceService {
                     instructorRemaining: Math.max(0, instructorAccrued - instructorPaid),
                     instructorOverpaid: Math.max(0, instructorPaid - instructorAccrued),
                     operatingExpenses,
-                    profit: calculateCourseProfit(collected, instructorAccrued, operatingExpenses),
+                    profit: calculateCourseProfit(netCollected, instructorAccrued, operatingExpenses),
                     hasUnsettledShare: sharePercent === null && collected > 0,
                 };
             });
@@ -254,14 +261,22 @@ export class FinanceService {
                 throw new ConflictException('Cannot unset the instructor share while payouts are recorded');
             }
             if (sharePercent !== null) {
-                const paymentsByCurrency = await tx.payment.groupBy({
-                    by: ['currency'],
-                    where: { openingId, status: 'PAID' },
-                    _sum: { amount: true },
+                const paymentsByCurrency = await tx.payment.findMany({
+                    where: { openingId, status: { in: ['PAID', 'REFUNDED'] } },
+                    select: { amount: true, currency: true, status: true },
                 });
                 for (const payout of payoutsByCurrency) {
-                    const paidRevenue = paymentsByCurrency.find((payment) => payment.currency === payout.currency)?._sum.amount || 0;
-                    const earned = calculateInstructorEntitlement(Number(paidRevenue), sharePercent);
+                    const currencyPayments = paymentsByCurrency.filter((payment) => payment.currency === payout.currency);
+                    const paidRevenue = currencyPayments
+                        .filter((payment) => payment.status === 'PAID')
+                        .reduce((sum, payment) => sum + Number(payment.amount), 0);
+                    const refundedRevenue = currencyPayments
+                        .filter((payment) => payment.status === 'REFUNDED')
+                        .reduce((sum, payment) => sum + Number(payment.amount), 0);
+                    const earned = calculateInstructorEntitlement(
+                        calculateNetCollected(paidRevenue, refundedRevenue),
+                        sharePercent,
+                    );
                     if (Number(payout._sum.amount || 0) > earned + 0.001) {
                         throw new ConflictException('The new share would be lower than instructor payouts already recorded');
                     }
@@ -292,8 +307,14 @@ export class FinanceService {
             throw new BadRequestException('An instructor can only be set for an instructor payout');
         }
         if (!isPayout && dto.openingId) {
-            const openingExists = await this.prisma.courseOpening.count({ where: { id: dto.openingId } });
-            if (!openingExists) throw new NotFoundException('Course opening not found');
+            const opening = await this.prisma.courseOpening.findUnique({
+                where: { id: dto.openingId },
+                select: { id: true, currency: true },
+            });
+            if (!opening) throw new NotFoundException('Course opening not found');
+            if (opening.currency !== dto.currency) {
+                throw new BadRequestException(`Expense currency must match the course opening currency (${opening.currency})`);
+            }
         }
 
         if (isPayout) {
@@ -304,11 +325,17 @@ export class FinanceService {
                     select: { id: true, currency: true, instructorId: true, instructorSharePercent: true },
                 });
                 if (!opening) throw new NotFoundException('Course opening not found');
+                if (opening.currency !== dto.currency) {
+                    throw new BadRequestException(`Payout currency must match the course opening currency (${opening.currency})`);
+                }
                 if (opening.instructorId !== dto.instructorId) throw new BadRequestException('Instructor does not teach this course opening');
                 if (opening.instructorSharePercent === null) throw new BadRequestException('Set the instructor share before recording a payout');
 
                 const [payments, payouts] = await Promise.all([
-                    tx.payment.aggregate({ where: { openingId: opening.id, status: 'PAID', currency: dto.currency }, _sum: { amount: true } }),
+                    tx.payment.findMany({
+                        where: { openingId: opening.id, status: { in: ['PAID', 'REFUNDED'] }, currency: dto.currency },
+                        select: { amount: true, status: true },
+                    }),
                     tx.financeExpense.aggregate({
                         where: {
                             openingId: opening.id,
@@ -319,7 +346,16 @@ export class FinanceService {
                         _sum: { amount: true },
                     }),
                 ]);
-                const earned = calculateInstructorEntitlement(Number(payments._sum.amount || 0), Number(opening.instructorSharePercent));
+                const paidRevenue = payments
+                    .filter((payment) => payment.status === 'PAID')
+                    .reduce((sum, payment) => sum + Number(payment.amount), 0);
+                const refundedRevenue = payments
+                    .filter((payment) => payment.status === 'REFUNDED')
+                    .reduce((sum, payment) => sum + Number(payment.amount), 0);
+                const earned = calculateInstructorEntitlement(
+                    calculateNetCollected(paidRevenue, refundedRevenue),
+                    Number(opening.instructorSharePercent),
+                );
                 const reserved = Number(payouts._sum.amount || 0);
                 if (Number(dto.amount) > earned - reserved + 0.001) {
                     throw new BadRequestException(`Payout exceeds the remaining instructor entitlement (${Math.max(0, earned - reserved).toFixed(2)} ${opening.currency})`);

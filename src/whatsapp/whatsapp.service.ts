@@ -3,6 +3,7 @@ import { Cron, CronExpression } from '@nestjs/schedule';
 import { CourseInterestStatus, EnrollmentStatus, Prisma } from '@prisma/client';
 import { createHash, randomUUID } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
+import { readPrivateUpload, resolvePrivateUpload } from '../common/private-uploads';
 
 type AudienceSegment = 'students' | 'interested';
 type AudienceRecipient = { id: string; name: string; phoneNumber: string; course: string };
@@ -320,6 +321,47 @@ export class WhatsAppService {
         return result.count;
     }
 
+    async enqueuePaymentReceipt(receipt: {
+        id: string;
+        receiptNumber: string;
+        studentEmail: string;
+        courseTitleAr: string;
+        courseTitleEn: string;
+        amount: Prisma.Decimal | number | string;
+        currency: string;
+        storageKey: string;
+    }) {
+        const recipients = await this.prisma.whatsAppRecipient.findMany({
+            where: { receiptAlertsEnabled: true },
+            select: { id: true, name: true, phoneNumber: true },
+        });
+        if (recipients.length === 0) return 0;
+        const text = [
+            `Payment receipt / سند دفع: ${receipt.receiptNumber}`,
+            `Student / الطالب: ${receipt.studentEmail}`,
+            `Course / الدورة: ${receipt.courseTitleEn || receipt.courseTitleAr}`,
+            `Amount / المبلغ: ${receipt.amount} ${receipt.currency}`,
+        ].join('\n');
+        const result = await this.prisma.whatsAppDelivery.createMany({
+            data: recipients.flatMap((recipient) => {
+                const phoneNumber = normalizePhone(recipient.phoneNumber);
+                if (!phoneNumber) return [];
+                return [{
+                    dedupeKey: `payment-receipt:${receipt.id}:${recipient.id}`,
+                    kind: 'PAYMENT_RECEIPT',
+                    recipientName: recipient.name,
+                    phoneNumber,
+                    text,
+                    mediaStorageKey: receipt.storageKey,
+                    mediaFileName: `${receipt.receiptNumber}.pdf`,
+                    mediaMimeType: 'application/pdf',
+                }];
+            }),
+            skipDuplicates: true,
+        });
+        return result.count;
+    }
+
     @Cron(CronExpression.EVERY_5_SECONDS)
     async processNextDelivery() {
         if (!this.bridgeOwner) return;
@@ -342,12 +384,28 @@ export class WhatsAppService {
         if (claimed.count !== 1) return;
 
         try {
-            await this.sendDirectMessage({
-                phoneNumber: delivery.phoneNumber,
-                displayName: delivery.recipientName,
-                text: delivery.text,
-                consentConfirmed: true,
-            });
+            if (delivery.mediaStorageKey || delivery.mediaFileName || delivery.mediaMimeType) {
+                if (!delivery.mediaStorageKey || !delivery.mediaFileName || !delivery.mediaMimeType) {
+                    throw new Error('WhatsApp media delivery is missing required file metadata');
+                }
+                const resolvedPath = await resolvePrivateUpload(delivery.mediaStorageKey, ['payment-receipts']);
+                const file = await readPrivateUpload(resolvedPath);
+                const chatJid = `${delivery.phoneNumber.replace(/\D/g, '')}@s.whatsapp.net`;
+                await this.sendMedia({
+                    chatJid,
+                    fileBase64: file.toString('base64'),
+                    fileName: delivery.mediaFileName,
+                    mimeType: delivery.mediaMimeType,
+                    caption: delivery.text,
+                });
+            } else {
+                await this.sendDirectMessage({
+                    phoneNumber: delivery.phoneNumber,
+                    displayName: delivery.recipientName,
+                    text: delivery.text,
+                    consentConfirmed: true,
+                });
+            }
             await this.prisma.whatsAppDelivery.update({
                 where: { id: delivery.id },
                 data: { status: 'SENT', sentAt: new Date(), claimedAt: null, lastError: null },

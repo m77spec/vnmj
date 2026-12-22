@@ -7,6 +7,7 @@ import { I18nProvider } from '@/lib/i18n-context';
 import { ThemeProvider } from '@/lib/theme-context';
 import { Toaster } from 'react-hot-toast';
 import { SITE_URL } from '@/lib/deployment-urls';
+import { isAdminMetadataSurface } from '@/lib/metadata-surface';
 import CookieBanner from '@/components/CookieBanner';
 import AnalyticsTracker from '@/components/AnalyticsTracker';
 import JsonLd from '@/components/JsonLd';
@@ -35,6 +36,20 @@ const manrope = localFont({
 });
 
 export async function generateMetadata(): Promise<Metadata> {
+  if (await isAdminMetadataSurface()) {
+    return {
+      metadataBase: new URL(SITE_URL),
+      title: 'لوحة إدارة لاكسا لاب',
+      robots: {
+        index: false,
+        follow: false,
+        noarchive: true,
+        nosnippet: true,
+        noimageindex: true,
+      },
+    };
+  }
+
   const requestHeaders = await headers();
   const publicPath = requestHeaders.get('x-laxalab-seo-path') || '/ar';
   const localeMatch = publicPath.match(/^\/(ar|en)(?=\/|$)/);
@@ -117,13 +132,18 @@ export default async function RootLayout({
   children: React.ReactNode;
 }>) {
   const locale = await getLocale();
+  const isAdminSurface = await isAdminMetadataSurface();
   const dir = locale === 'ar' ? 'rtl' : 'ltr';
 
   return (
     <html lang={locale} dir={dir}>
       <head>
-        <JsonLd data={organizationJsonLd} />
-        <JsonLd data={websiteJsonLd} />
+        {!isAdminSurface && (
+          <>
+            <JsonLd data={organizationJsonLd} />
+            <JsonLd data={websiteJsonLd} />
+          </>
+        )}
         <script
           dangerouslySetInnerHTML={{
             __html: "try{var t=localStorage.getItem('laxalab_theme');if(t==='dark'){document.documentElement.classList.add('dark');document.documentElement.style.colorScheme='dark';}}catch(e){}",

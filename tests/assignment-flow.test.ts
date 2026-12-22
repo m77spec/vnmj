@@ -68,7 +68,9 @@ function makeHarness(h: {
                     (!w.studentId || e.studentId === w.studentId) &&
                     (!w.courseId || e.courseId === w.courseId) &&
                     (w.openingId === undefined || e.openingId === w.openingId) &&
-                    (!w.openingId || e.openingId === w.openingId)
+                    (!w.openingId || e.openingId === w.openingId) &&
+                    (typeof w.status !== 'string' || e.status === w.status) &&
+                    (!Array.isArray(w.status?.in) || w.status.in.includes(e.status))
                 ) ?? null;
             },
             findMany: async (args: any) => {
@@ -79,6 +81,8 @@ function makeHarness(h: {
                 if (w.courseId) rows = rows.filter(e => e.courseId === w.courseId);
                 if (w.openingId === null) rows = rows.filter(e => e.openingId == null);
                 else if (w.openingId) rows = rows.filter(e => e.openingId === w.openingId);
+                if (typeof w.status === 'string') rows = rows.filter(e => e.status === w.status);
+                else if (Array.isArray(w.status?.in)) rows = rows.filter(e => w.status.in.includes(e.status));
                 return rows;
             },
         },
@@ -207,6 +211,25 @@ describe('assignment: the instructor of record can set the work for their own co
 
         const tasks = await service.listTasks('opn-1', 'owner', Role.INSTRUCTOR);
         assert.equal(tasks.length, 1);
+    });
+});
+
+describe('assignment: only approved enrollments may submit work', () => {
+    test('pending and reserved students cannot submit assignments', async () => {
+        for (const status of ['PENDING', 'RESERVED']) {
+            const { service, writes } = makeHarness({
+                courses: [COURSE],
+                openings: [BATCH_OWNED_BY_SOMEONE_ELSE],
+                enrollments: [{ id: 'enr-1', studentId: 'stu-1', courseId: 'crs-1', openingId: 'opn-1', status }],
+                tasks: [{ id: 'task-1', openingId: 'opn-1', titleAr: 'م', titleEn: 't', maxScore: 10 }],
+            });
+
+            const visibleTasks = await service.listTasks('opn-1', 'stu-1', Role.STUDENT);
+            assert.equal(visibleTasks.length, 1, 'non-approved students may still view assigned work');
+            await assert.rejects(() => service.assertStudentCanSubmit('task-1', 'stu-1'), /not enrolled/i);
+            await assert.rejects(() => service.submitTask('task-1', 'stu-1', { content: 'not approved' }), /not enrolled/i);
+            assert.equal(writes.length, 0);
+        }
     });
 });
 

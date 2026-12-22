@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { ADMIN_FRONTEND_HOST, isAdminFrontendHost } from '@/lib/deployment-hosts';
 
 type Locale = 'ar' | 'en';
 
@@ -13,6 +14,7 @@ const LOCALE_REWRITE_HEADER = 'x-laxalab-locale-rewrite';
 const SEO_PATH_HEADER = 'x-laxalab-seo-path';
 const DEFAULT_LOCALE: Locale = 'ar';
 const SKIP_PATHS = ['/sitemap.xml', '/robots.txt', '/manifest.webmanifest', '/favicon.ico'];
+const ADMIN_ICON_PATHS = new Set(['/favicon.ico', '/icon.png', '/apple-icon.png']);
 const EXT_RE = /\.(png|jpe?g|svg|gif|webp|ico|avif|woff2?|ttf|eot|otf|pdf|mp4|webm)$/i;
 
 function getPreferredLocale(req: NextRequest): Locale {
@@ -52,7 +54,6 @@ function setLocaleCookie(res: NextResponse, locale: Locale) {
 // The API side of the same wall is `src/common/surface-gate.ts` on the
 // backend: admin tokens are only useful against the admin API host.
 type AppMode = 'admin' | 'learner';
-const ADMIN_FRONTEND_HOST = 'm.o2.h.laxalab.com';
 const ADMIN_PROXY_TOKEN_HEADER = 'x-laxalab-admin-proxy-token';
 const ADMIN_PROXY_HOST_HEADER = 'x-laxalab-admin-proxy-host';
 
@@ -60,7 +61,7 @@ function isTrustedAdminProxy(req: NextRequest): boolean {
     const secret = process.env.ADMIN_PROXY_SECRET;
     return !!secret
         && req.headers.get(ADMIN_PROXY_TOKEN_HEADER) === secret
-        && req.headers.get(ADMIN_PROXY_HOST_HEADER) === ADMIN_FRONTEND_HOST;
+        && isAdminFrontendHost(req.headers.get(ADMIN_PROXY_HOST_HEADER) || '');
 }
 
 function appModeForRequest(req: NextRequest): AppMode {
@@ -68,7 +69,7 @@ function appModeForRequest(req: NextRequest): AppMode {
     if (configuredMode === 'admin') return 'admin';
     if (configuredMode === 'combined') {
         const hostname = (req.headers.get('host') || req.nextUrl.hostname).split(':')[0].toLowerCase();
-        return hostname === ADMIN_FRONTEND_HOST || isTrustedAdminProxy(req) ? 'admin' : 'learner';
+        return isAdminFrontendHost(hostname) || isTrustedAdminProxy(req) ? 'admin' : 'learner';
     }
     return 'learner';
 }
@@ -106,9 +107,17 @@ function notFound(): NextResponse {
     );
 }
 
+function addAdminNoIndexHeader(response: NextResponse, appMode: AppMode): NextResponse {
+    if (appMode === 'admin') {
+        response.headers.set('X-Robots-Tag', 'noindex, nofollow, noarchive, nosnippet, noimageindex');
+        response.headers.set('Cache-Control', 'private, no-cache, no-store, max-age=0, must-revalidate');
+    }
+    return response;
+}
+
 function allowedOnThisOrigin(base: string, appMode: AppMode): boolean {
     if (appMode === 'admin') {
-        if (base === '/register') return false;
+        if (['/register', '/forgot-password', '/reset-password'].includes(base)) return false;
         return !LEARNER_ONLY_ON_ADMIN.some((p) => under(base, p));
     }
     return !ADMIN_ONLY.some((p) => under(base, p));
@@ -118,9 +127,31 @@ export function middleware(req: NextRequest) {
     const { pathname } = req.nextUrl;
     const appMode = appModeForRequest(req);
 
-    // Never touch API routes, Next internals or static files.
+    const requestHost = (req.headers.get('host') || req.nextUrl.hostname).split(':')[0].toLowerCase();
+    const adminHost = isTrustedAdminProxy(req)
+        ? (req.headers.get(ADMIN_PROXY_HOST_HEADER) || '').toLowerCase()
+        : requestHost;
+    if (appMode === 'admin' && isAdminFrontendHost(adminHost) && adminHost !== ADMIN_FRONTEND_HOST) {
+        const canonicalUrl = req.nextUrl.clone();
+        canonicalUrl.hostname = ADMIN_FRONTEND_HOST;
+        canonicalUrl.protocol = 'https:';
+        canonicalUrl.port = '';
+        const response = NextResponse.redirect(canonicalUrl, 307);
+        response.headers.set('Cache-Control', 'no-store, no-cache, must-revalidate');
+        return addAdminNoIndexHeader(response, appMode);
+    }
+
+    if (appMode === 'admin' && ADMIN_ICON_PATHS.has(pathname)) {
+        return addAdminNoIndexHeader(new NextResponse(null, {
+            status: 204,
+            headers: { 'Cache-Control': 'no-store' },
+        }), appMode);
+    }
+
+    // Never touch API routes, Next internals or static files after host
+    // canonicalization.
     if (pathname.startsWith('/api') || pathname.startsWith('/_next') || SKIP_PATHS.includes(pathname) || EXT_RE.test(pathname)) {
-        return NextResponse.next();
+        return addAdminNoIndexHeader(NextResponse.next(), appMode);
     }
 
     const first = pathname.split('/')[1];
@@ -131,7 +162,7 @@ export function middleware(req: NextRequest) {
     // `/en/...` are judged identically, and before the locale redirect so a
     // refused path never leaks through an extra hop.
     if (!allowedOnThisOrigin(base, appMode)) {
-        return notFound();
+        return addAdminNoIndexHeader(notFound(), appMode);
     }
 
     // Rewrites are routed through middleware again. Mark the internal,
@@ -140,7 +171,7 @@ export function middleware(req: NextRequest) {
     if (!hasPrefix && req.headers.get(LOCALE_REWRITE_HEADER) === '1') {
         const headers = new Headers(req.headers);
         headers.delete(LOCALE_REWRITE_HEADER);
-        return NextResponse.next({ request: { headers } });
+        return addAdminNoIndexHeader(NextResponse.next({ request: { headers } }), appMode);
     }
 
     if (hasPrefix) {
@@ -156,7 +187,7 @@ export function middleware(req: NextRequest) {
         headers.set(SEO_PATH_HEADER, pathname);
         const res = NextResponse.rewrite(url, { request: { headers } });
         setLocaleCookie(res, locale);
-        return res;
+        return addAdminNoIndexHeader(res, appMode);
     }
 
     // No locale prefix: redirect to the locale-prefixed canonical URL.
@@ -173,15 +204,10 @@ export function middleware(req: NextRequest) {
     const locale = getPreferredLocale(req);
     const url = req.nextUrl.clone();
     url.pathname = `/${locale}${pathname}`;
-    if (appMode === 'admin' && isTrustedAdminProxy(req)) {
-        url.hostname = ADMIN_FRONTEND_HOST;
-        url.protocol = 'https:';
-        url.port = '';
-    }
     const res = NextResponse.redirect(url, 307);
     res.headers.set('Cache-Control', 'no-store, no-cache, must-revalidate');
     setLocaleCookie(res, locale);
-    return res;
+    return addAdminNoIndexHeader(res, appMode);
 }
 
 export const config = {

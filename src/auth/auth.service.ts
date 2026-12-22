@@ -49,6 +49,10 @@ export class AuthService {
         private userCache: UserCacheService,
     ) {}
 
+    private isPrivilegedRole(role: Role): boolean {
+        return role === Role.ADMIN || role === Role.FINANCE || role === Role.COURSE_MANAGER;
+    }
+
     private hashToken(token: string): string {
         return crypto.createHash('sha256').update(token).digest('hex');
     }
@@ -157,6 +161,14 @@ export class AuthService {
                 { expiresIn: '5m' }
             );
             return { requiresPasswordChange: true, tempToken };
+        }
+
+        if (this.isPrivilegedRole(user.role) && !user.twoFactorEnabled) {
+            const tempToken = this.jwtService.sign(
+                { sub: user.id, email: user.email, role: user.role, purpose: '2fa_setup' },
+                { expiresIn: '5m' }
+            );
+            return { requiresTwoFactorSetup: true, tempToken };
         }
 
         if (user.twoFactorEnabled) {
@@ -292,6 +304,10 @@ export class AuthService {
 
         const user = await this.prisma.user.findUnique({ where: { id: token.userId } });
         if (!user || !user.isActive) throw new UnauthorizedException('Account not available');
+        if (this.isPrivilegedRole(user.role) && !user.twoFactorEnabled) {
+            await this.revokeFamily(token.familyId, user.id);
+            throw new UnauthorizedException('Two-factor authentication setup is required');
+        }
 
         // Rotate the refresh token, keeping the family lineage intact.
         const newRefresh = this.generateToken();
@@ -475,6 +491,10 @@ export class AuthService {
         const pwMatches = await bcrypt.compare(password, user.passwordHash);
         if (!pwMatches) throw new BadRequestException('Password is incorrect');
 
+        if (this.isPrivilegedRole(user.role)) {
+            throw new ForbiddenException('Two-factor authentication is required and cannot be disabled for privileged accounts');
+        }
+
         if (user.twoFactorEnabled) {
             if (!user.twoFactorSecret) throw new BadRequestException('Two-factor is not configured');
             const valid = await verifyTotp(code, this.encryption.decrypt(user.twoFactorSecret));
@@ -523,6 +543,14 @@ export class AuthService {
         }
 
         if (!user.isActive) throw new ForbiddenException('Account is suspended');
+
+        if (this.isPrivilegedRole(user.role) && !user.twoFactorEnabled) {
+            const tempToken = this.jwtService.sign(
+                { sub: user.id, email: user.email, role: user.role, purpose: '2fa_setup' },
+                { expiresIn: '5m' }
+            );
+            return { requiresTwoFactorSetup: true, tempToken };
+        }
 
         if (user.twoFactorEnabled) {
             const tempToken = this.jwtService.sign(

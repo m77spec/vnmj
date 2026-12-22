@@ -7,8 +7,9 @@ LaxaLab supports three deployment targets:
 2. **Cloudflare Workers** (`frontend/wrangler.*.jsonc`) — deploys the learner
    and admin Next.js frontends separately; the APIs can remain on Render.
 3. **Railway (managed)** — no servers to run or patch.
-4. **Self-hosted Docker Compose** (`docker-compose.prod.yml`) — full TLS via
-   Let's Encrypt, nginx in front of the Next.js frontend and NestJS backend.
+4. **Self-hosted Docker Compose** (`docker-compose.prod.yml`) — Cloudflare
+   Tunnel with no public application ports, nginx in front of the Next.js
+   frontend and NestJS backend.
 
 Pick one per environment. Use `.env.production.example` for the self-hosted target and the service-specific
 checklists below for managed deployments.
@@ -17,14 +18,15 @@ checklists below for managed deployments.
 
 The Next.js frontend uses dynamic routes, cookies, and middleware, so deploy it
 to **Cloudflare Workers with `@opennextjs/cloudflare`**, not as a static Pages
-site. Two independent Workers are configured:
+site. Two independent Workers are available as an optional deployment target:
 
 - `laxalab-student` serves the student and instructor platform.
-- `laxalab-admin` serves the admin console.
+- `laxalab-admin` can serve the admin console when explicitly deployed as a
+  Worker; production admin traffic currently goes to the self-hosted VPS through
+  Cloudflare Tunnel.
 
 The APIs, PostgreSQL, Redis, and uploaded files remain on their existing
-providers. The Worker configs currently point at the Render APIs and the
-existing frontend domains. Each Worker uses the repository root with
+providers for this deployment target. Each Worker uses the repository root with
 `frontend/` as its root directory, Node.js compatibility, and its own Wrangler
 config (`wrangler.learner.jsonc` or `wrangler.admin.jsonc`). Cloudflare builds
 need Node.js 22.12 or newer for the Wrangler CLI.
@@ -45,14 +47,16 @@ need Node.js 22.12 or newer for the Wrangler CLI.
    build time; set them separately for both Workers and rebuild after changing
    them. `wrangler.*.jsonc` also declares the corresponding public runtime
    values and surface mode.
-4. Deploy to the `workers.dev` address first. In Cloudflare, attach the
-   intended custom domain to each Worker (learner: `laxalab.com` and optionally
-   `www.laxalab.com`; admin: `m.o2.h.laxalab.com`) and confirm DNS. Update
-   `NEXT_PUBLIC_SITE_URL` and rebuild if the final domain differs.
+4. Deploy a Worker to a preview or a dedicated staging hostname before
+   considering a production custom domain. Do not attach
+   `admin.laxacyber.com` to either admin Worker: that production hostname is
+   served by the VPS through the `laxalab-vps` tunnel, and the admin Wrangler
+   configs intentionally define no routes for it. Keep the admin frontend's
+   `noindex` metadata and protect the production admin surface with
+   Cloudflare Access or another authenticated access layer.
 5. Add each final frontend origin to `CORS_ORIGINS` on its matching Render API
-   service if it is not already allowed. The current Render config already
-   allows the documented learner and admin domains. Test login, locale routing,
-   dashboard navigation, uploads, and API calls on both Workers.
+   service if it is not already allowed. Test login, locale routing, dashboard
+   navigation, uploads, and API calls on each deployment target.
 
 For a local command-line deployment instead of Git integration, run
 `npx wrangler login` from `frontend/`, then build and deploy each Worker using
@@ -77,6 +81,11 @@ The VPS deployment script targets the existing release at
 and service layout in sync if the VPS is migrated to a different Compose
 project.
 
+The WhatsApp bridge runs only in `backend-admin`. Keep
+`WHATSAPP_DATA_DIR` on the persistent uploads volume at
+`/usr/src/app/uploads/private/whatsapp`; do not point it at `/tmp`, because
+the device credentials and message history must survive container recreation.
+
 Configure these values once under **GitHub → Settings → Secrets and variables
 → Actions → New repository secret**; never put them in the repository or chat:
 
@@ -86,7 +95,7 @@ Configure these values once under **GitHub → Settings → Secrets and variable
 | `VPS_USER` | SSH deployment account with Docker Compose access. |
 | `VPS_SSH_PRIVATE_KEY` | Dedicated Ed25519 key for GitHub Actions. |
 | `VPS_KNOWN_HOSTS` | Verified SSH host-key line for the VPS. Obtain it from the provider console; do not trust an unverified `ssh-keyscan` result. |
-| `GHCR_READ_TOKEN` | GitHub token with read-only `read:packages` access, used on the VPS to pull the private backend and frontend images. |
+| `GHCR_READ_TOKEN` | Optional GitHub token with read-only `read:packages` access when images are private; public GHCR images are pulled anonymously. |
 
 `VPS_PORT` is optional and defaults to `22`. Also allow the repository's
 `GITHUB_TOKEN` to publish packages (Actions job permission `packages: write`).
@@ -258,11 +267,11 @@ email is sent by this job.
 
 The Blueprint uses absolute public `onrender.com` URLs for frontend API
 requests and site metadata. The learner API also allows
-`https://laxalab.com` and `https://www.laxalab.com` in CORS; the admin API only
-allows `https://m.o2.h.laxalab.com`. The admin frontend's public site URL is
-also set to that custom domain. Add `m.o2.h.laxalab.com` as a custom domain to
-the `laxalab-web-admin` Render service and configure its DNS as Render directs;
-the domain will not serve the admin UI until that verification is complete.
+`https://laxalab.com` and `https://www.laxalab.com` in CORS. The admin API
+allows the canonical `https://admin.laxacyber.com` and the old admin hostname
+during migration. The admin frontend's public site URL and admin API URL are
+configured separately. Do not assign the same hostname to Render if a
+Cloudflare Tunnel or Worker route is serving it.
 Do not replace browser-facing API URLs with Render's short internal service
 hostnames. If you use another custom frontend domain, add its exact origin to
 `CORS_ORIGINS` on the corresponding API and update
@@ -425,76 +434,346 @@ counting enrollments with `status NOT IN ('REJECTED','REVOKED')` per opening.
 
 ## Target 3: Self-hosted Docker Compose
 
-`docker-compose.prod.yml` runs: **Postgres 15**, **NestJS backend**, **Next.js
-frontend**, **nginx** (HTTP→HTTPS, TLS, 100MB uploads), and **certbot** (Let's
-Encrypt, auto-renewal).
+`docker-compose.prod.yml` runs PostgreSQL 18, separate public and admin NestJS
+APIs, separate learner/teacher and admin Next.js frontends, nginx (100 MB
+uploads), and Redis for shared cache/rate limits. The learner/teacher API and
+frontend containers receive four times the relative Docker CPU weight of their
+admin counterparts under CPU contention; idle CPU remains available to every
+service. PostgreSQL, Redis, and nginx retain neutral weights because they are
+shared infrastructure. This is prioritization, not a capacity guarantee or a
+substitute for a measured load test. Nginx binds only `127.0.0.1:8080` on the host. A
+`cloudflared` systemd service opens outbound connections to Cloudflare and
+forwards public HTTPS hostnames to that loopback origin. No public HTTP or
+HTTPS port is needed on the VPS. Postgres and Redis remain on a separate
+private Compose network. Public and admin APIs use separate JWT secrets and
+surface gates while sharing the same database and R2 bucket.
 
 ### Requirements
 
-- Docker + Docker Compose v2
-- A domain `A`/`AAAA` record → your server's public IP (ports 80 & 443 open)
+- Ubuntu 24.04 LTS (the host instructions below assume Ubuntu), Docker Engine,
+  and Docker Compose v2
+- A Cloudflare account with the domain already active on Cloudflare
+  nameservers, plus permission to create a named Cloudflare Tunnel and publish
+  hostnames.
+- Key-based SSH access for VPS administration. Keep port 22 available until a
+  separate Cloudflare Access SSH path has been configured and tested.
 
-### 1. Configure the environment
+### 1. Secure and prepare the VPS
 
 ```bash
+sudo apt update
+sudo apt install -y ca-certificates curl git unattended-upgrades ufw
+```
+
+Install Docker Engine and the Compose plugin using Docker's official
+[Ubuntu installation instructions](https://docs.docker.com/engine/install/ubuntu/).
+Use SSH keys; after confirming a second key-based SSH session works, disable
+SSH password and root login. Keep Ubuntu security updates enabled. Docker's
+published app port is explicitly bound to loopback, not a public interface.
+
+### 2. Configure application settings and start the private origin
+
+```bash
+git clone <repository-url> /opt/laxalab
+cd /opt/laxalab
 cp .env.production.example .env.production
-# then edit .env.production:
-#  - DB_PASS, JWT_SECRET: strong random values
-#  - DOMAIN: your real domain
-#  - CERTBOT_EMAIL: your email (for certificate expiry notices)
-#  - FRONTEND_URL / NEXT_PUBLIC_API_URL: https://yourdomain.com / https://yourdomain.com/api
-#  - SMTP_*, GOOGLE_*, STRIPE_* as needed
+cp .env.production.admin.example .env.production.admin
+chmod 600 .env.production
+chmod 600 .env.production.admin
+# Edit .env.production with a secure editor; never commit or paste it into chat.
 ```
 
-`.env.production` is gitignored and never committed.
+Set a unique `DB_PASS` and keep the public and admin `JWT_SECRET` values
+equal to their current Railway values during the migration. The existing
+services share that JWT secret, which also encrypts saved 2FA secrets; changing
+it here would invalidate sessions and make those secrets unreadable. A later
+rotation requires moving encryption to a separate stable key first. Copy the
+application variables from the corresponding Railway API services into
+`.env.production` (public) and `.env.production.admin` (admin);
+do not copy Railway's `DATABASE_URL`, `REDIS_URL`, or generated `RAILWAY_*`
+variables. Compose supplies the local database and Redis URLs. Preserve the
+production R2 and Google OAuth credentials for the learner API. Google
+sign-in and password-recovery endpoints are disabled on the admin API; the
+admin login uses email/password and the existing 2FA flow. The learner
+callback remains `https://api.laxalab.com/auth/google/callback`.
 
-### 2. Start the stack
+The production admin surface uses `admin.laxacyber.com`, and its API uses
+`api.laxacyber.com`. Both hostnames route through the `laxalab-vps` Cloudflare
+Tunnel to the VPS Nginx router. Do not attach either hostname to an admin
+Worker; the Wrangler admin configs intentionally have no production routes.
+
+After changing production routing or deploying the VPS:
+
+1. Confirm proxied DNS and Tunnel ingress for `admin.laxacyber.com` and
+   `api.laxacyber.com`, and verify TLS and the VPS health endpoints.
+2. Set `ADMIN_DOMAIN=admin.laxacyber.com`,
+   `ADMIN_API_DOMAIN=api.laxacyber.com`, and
+   `NEXT_PUBLIC_ADMIN_FRONTEND_HOST=admin.laxacyber.com`. Keep the old admin
+   frontend and API hostnames in `LEGACY_ADMIN_DOMAIN` and
+   `ADMIN_API_ALIAS_DOMAIN` only during cutover; clear both after verification.
+3. Set admin `FRONTEND_URL` and `CORS_ORIGINS` to include
+   `https://admin.laxacyber.com`. Do not configure Google OAuth for the admin
+   surface; Google sign-in and password-recovery endpoints return 404 there.
+4. If Cloudflare Access is enabled for the deployment, protect both the new
+   admin hostname and any temporary old hostname with an allow policy and MFA.
+   Otherwise, keep the admin API's application authentication and authorization
+   checks and require 2FA for privileged accounts; do not rely on an obscure
+   hostname, robots.txt, or CORS as access control.
+5. Test email/password login, 2FA, admin API calls, uploads, and health
+   endpoints on both new hostnames. Confirm that Google sign-in and password
+   recovery are unavailable on the admin surface. For any future hostname
+   migration, remove old admin DNS aliases only after the new routes pass these
+   checks.
+
+A separate domain reduces accidental discovery through `laxalab.com` DNS
+enumeration but does not make the admin host secret or secure by itself.
+Also keep `DOMAIN` and `PUBLIC_API_DOMAIN` on the learner hostnames. The learner
+frontend continues to use `NEXT_PUBLIC_API_URL=https://api.<learner-domain>/api`
+and `NEXT_PUBLIC_SITE_URL=https://<learner-domain>`.
+
+For the Render Blueprint, keep the admin browser API URL and Google OAuth
+callback on the `laxalab-api-admin.onrender.com` service unless that service
+has separately been assigned a verified custom domain. The `api.laxacyber.com`
+hostname in the self-hosted Compose settings is for the VPS tunnel deployment;
+do not mix the Render and VPS origins in one deployment.
+
+R2 is required for the migrated production data so existing uploads remain
+available; do not start either API without the existing R2 credentials. The
+120 GB VPS disk also holds Docker images and PostgreSQL; monitor free space and
+avoid keeping backups only on that same disk.
+
+#### Configure transactional email with Resend
+
+The backend sends mail through the Resend API over HTTPS. The VPS cannot reach
+external SMTP on ports 465/587, although outbound HTTPS works. The apex domain
+already has an SPF record for Zoho, so do not add a second SPF record there. To
+keep existing mail delivery intact, add the dedicated sending subdomain
+`notify.laxalab.com` in the Resend dashboard and publish the exact verification
+records Resend provides in Cloudflare DNS. Keep existing website and MX records
+intact; do not guess SPF/DKIM values. Once Resend marks the subdomain verified,
+create a Resend API key and configure both `.env.production` and
+`.env.production.admin`:
+
+```dotenv
+RESEND_API_KEY=<Resend API key>
+MAIL_FROM=Laxalab <no-reply@notify.laxalab.com>
+```
+
+Keep the API key out of source control, browser code, and chat. Recreate both
+API containers after setting the secret. Then send a verification email, a
+payment receipt, and a course-start notice to controlled test inboxes and
+confirm delivery in the Resend dashboard before relying on these messages.
+Resend API and domain verification
+instructions are in the [official send-email guide](https://resend.com/docs/api-reference/emails/send-email)
+and [domain setup guide](https://resend.com/docs/add-a-domain).
+
+On the VPS, the key can be entered without echoing it or putting it in shell
+history by running `bash scripts/configure-resend-key.sh` from the release
+directory. The script updates both protected environment files and recreates
+only the public and admin API containers.
+
+#### Importing the Railway database
+
+Railway's source database runs PostgreSQL 18. Do not restore its dump into the
+existing PostgreSQL 15 volume or change that volume's image in place. Take a
+custom-format `pg_dump`, verify it with a matching PostgreSQL 18 `pg_restore`,
+and restore into a new PostgreSQL 18 volume. Compare the core table counts and
+the applied Prisma migration identifiers before switching the Compose database
+volume. Compose defaults to the external volume `laxalab-postgres18-data`;
+set `POSTGRES_DATA_VOLUME` in `.env.production` to a new volume name for an
+isolated restore, and verify the running database container's volume mount
+before directing traffic to it. Never restore over the active volume. Keep the
+old volume and the Railway database untouched through the rollback window.
+
+SMTP and Stripe variables are not present in the current Railway API
+configuration. Do not fill them with placeholders: without a real SMTP
+provider, verification and password-reset email cannot be delivered; without
+Stripe, only the configured manual payment flow is available.
+
+Start the app without exposing an external HTTP listener:
 
 ```bash
-docker compose --env-file .env.production -f docker-compose.prod.yml up -d --build
+docker compose --parallel 1 --env-file .env.production -f docker-compose.prod.yml up -d --build db redis backend backend-admin frontend-learner frontend-admin nginx
+docker compose --env-file .env.production -f docker-compose.prod.yml ps
+curl -fsS http://127.0.0.1:8080/api/health
 ```
 
-> `--env-file .env.production` is **required**: Compose interpolates `${DB_USER}`,
-> `${DOMAIN}`, `DATABASE_URL`, etc. from it, and the services read the same file
-> via `env_file:`, so one file drives the whole stack.
+Confirm the Nginx port mapping is exactly `127.0.0.1:8080->80/tcp`, not
+`0.0.0.0:8080`. The HTTPS certificate is issued and managed at Cloudflare's
+edge; the origin is reachable only from the VPS loopback interface.
 
-This starts `db`, `backend`, `frontend`, and `nginx`; the backend runs
-`prisma migrate deploy` on startup. nginx serves HTTP 80 and redirects to HTTPS.
+The public API's `/api/` proxy strips that prefix because its controllers use
+paths such as `/courses`; the admin API preserves `/api/` because its
+controllers are registered under `/api/admin`. Compose restarts Nginx when an
+application container is recreated so its cached Docker DNS addresses cannot
+continue pointing at a replaced backend container.
 
-### 3. Issuing the TLS certificate (first run only)
+### 3. Create and start a named Cloudflare Tunnel
+
+1. In Cloudflare, open **Networking → Tunnels**, create a named tunnel, and
+   choose a remotely managed tunnel. Add a published application route for a
+   temporary hostname and set its origin service to
+   `http://127.0.0.1:8080`. Copy the tunnel token from Cloudflare. Do not paste
+   the token into chat, a command line, shell history, `.env.production`, or a
+   committed file. The installer below accepts it either through a hidden
+   terminal prompt or from stdin for a secure non-interactive transfer; it
+   stores it in `/etc/cloudflared/tunnel-token` with `root:cloudflared`
+   ownership and mode `0640`. For this remotely managed tunnel, use its token;
+   `cloudflared tunnel login` is for locally managed tunnels and is not
+   required.
+2. Copy this repository version to the server and run the installer from the
+   repository root. It verifies the local Nginx origin first, installs
+   Cloudflare's signed Ubuntu package, runs the connector as a dedicated
+   unprivileged user, and does not change firewall or DNS rules:
+
+   ```bash
+   sudo bash scripts/install-cloudflare-tunnel.sh
+   ```
+
+3. Verify the connector and temporary hostname:
+
+   ```bash
+   sudo systemctl status cloudflared --no-pager
+   sudo journalctl -u cloudflared -n 50 --no-pager
+   curl -fsS https://tunnel-test.<domain>/api/health
+   ```
+
+   The health response must come from the VPS application and report the
+   database as `up`. Load the temporary hostname in a browser to verify the
+   page and static assets. Because the production frontend bundle and CORS
+   allow-list still use the final domain, do not treat a temporary hostname as
+   a full login/API workflow test. Keep the existing Railway DNS records until
+   the Tunnel path is verified and any required database/uploads migration is
+   complete.
+
+4. Add the final apex and `www` hostnames to the same tunnel, each routed to
+   `http://127.0.0.1:8080`. Only after the temporary hostname is verified,
+   remove the existing Railway `A`/`CNAME` records that conflict and let
+   Cloudflare create the tunnel DNS routes. Do not point an `A` record at the
+   VPS address. Confirm both public hostnames resolve through Cloudflare and
+   return the expected application before the final cutover. For an existing
+   production platform, do not change DNS until its database and uploaded files
+   have been migrated and verified on this VPS.
+
+   If production must remain on its current provider during migration, you can
+   put its existing HTTP(S) services behind Cloudflare first by changing their
+   existing web CNAME records from **DNS only** to **Proxied** without changing
+   their targets. Keep MX, mail-verification, DKIM, SPF, and other non-web
+   records DNS-only. This hides the web origins behind Cloudflare but does not
+   move the application, database, or files to the VPS; do not describe that
+   state as a VPS cutover. For hostnames not configured at the current origin,
+   add a redirect to a working canonical hostname instead of leaving a broken
+   public route.
+
+Enable Cloudflare's **Always Use HTTPS** for the zone after confirming the
+temporary hostname works. Cloudflare provides the visitor-facing TLS
+certificate; do not add a public origin certificate or expose an origin port.
+Use **TLS 1.2** as the minimum edge protocol unless the application has a
+documented compatibility requirement for older clients. Keep the SSL/TLS mode
+on **Full (strict)** only after every proxied origin has a valid certificate
+for its configured hostname; a Cloudflare Tunnel route to an HTTP loopback
+origin does not need a publicly exposed origin listener.
+
+Cloudflare Tunnel encrypts traffic from the VPS connector to Cloudflare; HTTPS
+for visitors terminates at Cloudflare. The connector initiates outbound
+connections, so inbound TCP 80 and 443 are not required. Once the tunnel and
+both final routes have been tested, close TCP 80/443 in **both** the VPS
+provider firewall and UFW, then verify the only intended direct inbound port
+is SSH:
 
 ```bash
-docker compose --env-file .env.production -f docker-compose.prod.yml up --build certbot
+sudo ufw status numbered
+sudo ufw delete allow 80/tcp
+sudo ufw delete allow 443/tcp
+sudo ufw status verbose
 ```
 
-`certbot` obtains a certificate for `DOMAIN` and `www.DOMAIN` via the webroot
-challenge (nginx serves `/.well-known/acme-challenge/` on port 80), then keeps
-renewing automatically in the background. After issuance nginx picks up the
-certificates at `/etc/letsencrypt/live/${DOMAIN}/` on its next reload.
+Keep SSH port 22 reachable by key for administration. Do not close it unless
+Cloudflare Access for SSH has separately been configured and tested from a
+second session. The application origin remains loopback-only even if a future
+firewall rule is accidentally added.
 
-### 4. Verify
+### 4. Verify and operate
 
 ```bash
-curl -I https://yourdomain.com          # expect 301/200 + TLS
-curl -I https://yourdomain.com/api/health  # backend liveness
+docker compose --env-file .env.production -f docker-compose.prod.yml ps
+docker compose --env-file .env.production -f docker-compose.prod.yml logs --tail=100 backend backend-admin nginx
+curl -I https://<domain>/
+curl -fsS https://<domain>/api/health
+curl -fsS https://api.<domain>/health
+curl -fsS https://mh2o-admin-api.<domain>/health
+sudo systemctl is-active cloudflared
 ```
+
+Both APIs apply Prisma migrations automatically at startup. For a fresh,
+empty database only, create the initial administrator from the admin API
+container. A database restored from Railway already contains its users; do not
+run the bootstrap command on a migrated database.
+
+```bash
+docker compose --env-file .env.production -f docker-compose.prod.yml exec backend-admin node scripts/bootstrap-admin.mjs
+```
+
+The command requires interactive input, creates only a new admin account, and
+does not reset an existing account. Enter the email to confirm and set a
+one-time password (hidden while typing). Sign in, change that password, and
+configure two-factor authentication. Do not copy development/test accounts
+or credentials into production.
+
+The production Docker images are pinned to registry manifest digests so a
+rebuild does not silently switch to a different image. Refresh these digests
+deliberately after checking the upstream release and security advisories. The
+database container refuses the sample or a password shorter than 32 characters;
+the backend refuses a JWT secret shorter than 32 characters or one that still
+contains a recognizable placeholder. PostgreSQL 18 uses a new named volume;
+the old PostgreSQL 15 volume is intentionally retained until the migrated
+database is fully verified and the rollback window has passed.
+
+To deploy an update, first take and verify a backup, then pull the intended
+release and rebuild:
+
+```bash
+git pull --ff-only
+docker compose --parallel 1 --env-file .env.production -f docker-compose.prod.yml up -d --build
+```
+
+Run upgrades during a maintenance window when migrations or data changes are
+involved. Keep the current database and uploads backups until the new release
+has been verified.
 
 ### Environment mapping (Compose => service)
 
 | `.env.production` key      | Used by                                            |
 |----------------------------|----------------------------------------------------|
 | `DB_USER`/`DB_PASS`/`DB_NAME` | Postgres + backend `DATABASE_URL`               |
-| `PORT`                     | backend (must stay `3000`)                         |
-| `NEXT_PUBLIC_API_URL`      | frontend build arg (baked into bundle)             |
-| `DOMAIN`, `CERTBOT_EMAIL`  | nginx `server_name` + certbot certificate          |
-| all others                 | backend runtime (JWT, SMTP, Google, Stripe, ...)   |
+| Compose-managed `REDIS_URL` | Private Redis cache and shared rate limits      |
+| `PORT`                     | both API containers (must stay `3000`)              |
+| `JWT_SECRET`               | Both APIs; keep the imported Railway value shared   |
+| `.env.production.admin` JWT | Must match the public API during migration; rotate only after saved 2FA secrets use a separate stable encryption key |
+| `NEXT_PUBLIC_API_URL`      | public frontend build arg (baked into bundle)       |
+| `NEXT_PUBLIC_ADMIN_API_URL` | admin frontend build arg (baked into bundle)        |
+| `DOMAIN` and API host keys | Nginx `server_name` values                          |
+| remaining service values   | the matching public or admin API runtime            |
 
 ### Backups
 
+Store database and uploads backups encrypted and off the VPS (for example, in
+object storage with restricted credentials). Test restoring them before relying
+on the backups. Take a consistent backup or schedule maintenance if writes
+must not occur during the database/files backup. These commands create
+unencrypted archives: point the destination at an encrypted mounted location
+or encrypt the files before transferring them off the VPS.
+
 ```bash
+set -o pipefail
 docker compose --env-file .env.production -f docker-compose.prod.yml exec -T db \
-  pg_dump -U "$DB_USER" "$DB_NAME" > backup.sql
+  sh -c 'pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB"' \
+  | gzip > "/secure-backup-location/laxalab-$(date -u +%F-%H%M).sql.gz"
+docker compose --env-file .env.production -f docker-compose.prod.yml exec -T backend \
+  tar -czf - -C /usr/src/app/uploads . \
+  > "/secure-backup-location/laxalab-uploads-$(date -u +%F-%H%M).tar.gz"
 ```
 
-The `uploads` volume (`uploads_data`) holds user-uploaded files — include it in
-your backup automation.
+The uploads archive can contain private user files; protect it like the
+database dump. Redis is ephemeral cache/rate-limit state and does not need
+backing up.

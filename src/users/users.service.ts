@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, ConflictException, BadRequestException } from '@nestjs/common';
+import { Injectable, NotFoundException, ConflictException, BadRequestException, ForbiddenException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { Role, EnrollmentStatus, Prisma } from '@prisma/client';
@@ -611,9 +611,12 @@ export class UsersService {
     async disableUserTwoFactor(id: string, adminId: string, ip?: string) {
         const existing = await this.prisma.user.findUnique({
             where: { id },
-            select: { id: true, email: true, twoFactorEnabled: true },
+            select: { id: true, email: true, role: true, twoFactorEnabled: true },
         });
         if (!existing) throw new NotFoundException('User not found');
+        if (existing.role === Role.ADMIN || existing.role === Role.FINANCE || existing.role === Role.COURSE_MANAGER) {
+            throw new ForbiddenException('Two-factor authentication cannot be reset for privileged accounts');
+        }
         if (!existing.twoFactorEnabled) return { ok: true, twoFactorEnabled: false };
 
         const [user] = await this.prisma.$transaction([

@@ -12,6 +12,15 @@ export function getPostAuthRedirect(queryRedirect?: string | null): string {
     return redirect && isInternalPath(redirect) ? redirect : '/dashboard';
 }
 
+export function getLoginRedirectUrl(pathname: string, search = '', sessionExpired = false): string {
+    const loginUrl = sessionExpired ? '/login?sessionExpired=1' : '/login';
+    if (pathname.startsWith('/login') || pathname.startsWith('/register')) return loginUrl;
+    const destination = `${pathname}${search}`;
+    return isInternalPath(destination)
+        ? `/login?redirect=${encodeURIComponent(destination)}${sessionExpired ? '&sessionExpired=1' : ''}`
+        : loginUrl;
+}
+
 export function persistPostAuthRedirect(path: string): void {
     if (typeof window !== 'undefined' && isInternalPath(path)) {
         window.localStorage.setItem(POST_AUTH_REDIRECT_KEY, path);

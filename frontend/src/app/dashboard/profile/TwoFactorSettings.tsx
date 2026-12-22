@@ -5,6 +5,7 @@ import { api, getErrorMessage } from '@/lib/api';
 import { useI18n } from '@/lib/i18n-context';
 import toast from 'react-hot-toast';
 import { CheckCircle2, KeyRound, QrCode, ShieldCheck } from 'lucide-react';
+import { normalizeTotpInput } from '@/lib/totp-code';
 
 export default function TwoFactorSettings({
     enabled: initialEnabled,
@@ -126,7 +127,7 @@ export default function TwoFactorSettings({
                                 dir="ltr"
                                 className={inputClass}
                                 value={disableForm.code}
-                                onChange={(event) => setDisableForm({ ...disableForm, code: event.target.value.replace(/\D/g, '') })}
+                                onChange={(event) => setDisableForm({ ...disableForm, code: normalizeTotpInput(event.target.value) })}
                             />
                         </label>
                     </div>
@@ -163,7 +164,7 @@ export default function TwoFactorSettings({
                             placeholder={t('profile.two_factor_code')}
                             className={`${inputClass} sm:max-w-xs`}
                             value={enableCode}
-                            onChange={(event) => setEnableCode(event.target.value.replace(/\D/g, ''))}
+                            onChange={(event) => setEnableCode(normalizeTotpInput(event.target.value))}
                         />
                         <button
                             type="submit"

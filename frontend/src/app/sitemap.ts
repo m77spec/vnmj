@@ -1,5 +1,6 @@
 import type { MetadataRoute } from 'next';
 import { API_BASE_URL, SITE_URL } from '@/lib/deployment-urls';
+import { isAdminMetadataSurface } from '@/lib/metadata-surface';
 
 const API_TIMEOUT_MS = 5_000;
 
@@ -36,6 +37,8 @@ const STATIC_ROUTES = [
 ];
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
+  if (await isAdminMetadataSurface()) return [];
+
   const entries: MetadataRoute.Sitemap = [];
   const lastModified = new Date();
 

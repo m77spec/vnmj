@@ -17,6 +17,7 @@ interface Opening {
     id: string;
     status?: string | null;
     price: string;
+    reservationDeposit?: string | number;
     currency?: string;
     nameAr?: string | null;
     nameEn?: string | null;
@@ -35,6 +36,7 @@ interface Enrollment {
     createdAt: string;
     financeOfficerNotes?: string | null;
     receiptFileUrl?: string | null;
+    reservationDepositPaid?: boolean;
     course: {
         id: string;
         titleAr?: string | null;
@@ -45,6 +47,7 @@ interface Enrollment {
         nameAr?: string | null;
         nameEn?: string | null;
         price: string;
+        reservationDeposit?: string | number;
         currency?: string;
     } | null;
 }
@@ -106,8 +109,11 @@ export default function PaymentsPage() {
 
     const handleReserveClick = async (courseId: string) => {
         try {
-            await api.post('/enrollments/reserve', { courseId });
-            toast.success(t('payments.reserve_success'));
+            const response = await api.post<{ reservationDeposit: number; currency: string }>('/enrollments/reserve', { courseId });
+            const deposit = Number(response.data.reservationDeposit) || 0;
+            toast.success(deposit > 0
+                ? `${t('payments.reserve_success')} ${formatPrice(deposit, { currency: response.data.currency || 'YER', locale })}`
+                : t('payments.reserve_success'));
             refetch();
         } catch (err) {
             toast.error(getErrorMessage(err) || t('payments.reserve_failed'));
@@ -243,6 +249,11 @@ export default function PaymentsPage() {
                                             <p className="text-sm text-gray-400 mt-1">
                                                 {pick(opening, 'name')} · <strong className="text-green-400">{formatPrice(opening.price, { currency: opening.currency, locale })}</strong>
                                             </p>
+                                            {Number(opening.reservationDeposit) > 0 && (
+                                                <p className="mt-1 text-xs font-bold text-amber-300">
+                                                    {t('payments.reserve_deposit_required')} {formatPrice(Number(opening.reservationDeposit), { currency: opening.currency, locale })}
+                                                </p>
+                                            )}
                                         </div>
                                         <button
                                             onClick={() => handleReserveClick(course.id)}
@@ -316,7 +327,11 @@ export default function PaymentsPage() {
                                             <span className="text-sm font-bold text-green-400">{t('payments.fully_paid')}</span>
                                         )}
                                         {enrollment.status === 'RESERVED' && (
-                                            <span className="text-xs text-gray-400 font-semibold">{t('payments.reserved_hint')}</span>
+                                            <span className="text-xs text-gray-400 font-semibold">
+                                                {enrollment.reservationDepositPaid
+                                                    ? t('payments.reserved_deposit_paid')
+                                                    : t('payments.reserved_hint')}
+                                            </span>
                                         )}
                                     </div>
                                 </div>
@@ -387,7 +402,14 @@ export default function PaymentsPage() {
                                 <X size={22} />
                             </button>
                         </div>
-                        <p className="text-gray-400 mb-6">{pick(payable.enrollment.course, 'title')}</p>
+                        <p className="text-gray-400 mb-2">{pick(payable.enrollment.course, 'title')}</p>
+                        {payable.enrollment.status === 'RESERVED' && (
+                            <p className="mb-6 rounded-xl border border-amber-500/20 bg-amber-500/10 px-3 py-2 text-sm font-bold text-amber-300">
+                                {payable.enrollment.reservationDepositPaid
+                                    ? `${t('payments.reserve_deposit_paid_summary')}: ${formatPrice(Math.max(0, Number(payable.enrollment.opening?.price || 0) - Number(payable.enrollment.opening?.reservationDeposit || 0)), { currency: payable.enrollment.opening?.currency, locale })}`
+                                    : `${t('payments.reserve_deposit_required')}: ${formatPrice(Number(payable.enrollment.opening?.reservationDeposit || 0), { currency: payable.enrollment.opening?.currency, locale })}`}
+                            </p>
+                        )}
 
                         <EnrollSteps step={gatewayId ? 2 : 1} dark />
 

@@ -378,6 +378,7 @@ model CourseOpening {
   // Fees for this opening (each opening can have its own price/discount)
   price               Decimal             @db.Decimal(10, 2)
   priceOld            Decimal?            @db.Decimal(10, 2)
+  reservationDeposit  Decimal             @default(0) @db.Decimal(10, 2)
   currency            String              @default("YER")
   maxStudents         Int?
   // Number of seats currently held by enrollments that are not REJECTED/REVOKED.
@@ -677,14 +678,16 @@ model LearningOutcome {
 }
 
 model Enrollment {
-  id                  String           @id @default(uuid())
-  status              EnrollmentStatus @default(PENDING)
-  receiptFileUrl      String?
-  financeOfficerNotes String?
-  reviewedAt          DateTime?
-  reviewedById        String?
-  createdAt           DateTime         @default(now())
-  updatedAt           DateTime         @updatedAt
+  id                       String           @id @default(uuid())
+  status                   EnrollmentStatus @default(PENDING)
+  receiptFileUrl           String?
+  reservationDepositPaid   Boolean          @default(false)
+  reservationDepositPaidAt DateTime?
+  financeOfficerNotes      String?
+  reviewedAt               DateTime?
+  reviewedById             String?
+  createdAt                DateTime         @default(now())
+  updatedAt                DateTime         @updatedAt
 
   studentId String
   student   User   @relation(fields: [studentId], references: [id], onDelete: Restrict)
@@ -1531,36 +1534,45 @@ model PaymentReceipt {
   paidAt          DateTime
   storageKey      String
   deliveredAt     DateTime
+  emailSentAt     DateTime?
+  emailAttempts   Int      @default(0)
+  emailLastAttemptAt DateTime?
+  emailClaimedAt  DateTime?
+  emailLastError  String?  @db.Text
   createdAt       DateTime @default(now())
 
+  @@index([emailSentAt, emailLastAttemptAt])
   @@index([studentId, paidAt])
   @@index([paidAt])
 }
 
 model WhatsAppRecipient {
-  id                    String   @id @default(uuid())
-  name                  String
-  phoneNumber           String   @unique
-  receiptAlertsEnabled  Boolean  @default(false)
-  consentConfirmedAt    DateTime
-  createdAt             DateTime @default(now())
-  updatedAt             DateTime @updatedAt
+  id                   String   @id @default(uuid())
+  name                 String
+  phoneNumber          String   @unique
+  receiptAlertsEnabled Boolean  @default(false)
+  consentConfirmedAt   DateTime
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
 }
 
 model WhatsAppDelivery {
-  id             String                @id @default(uuid())
-  dedupeKey      String                @unique
-  kind           String
-  recipientName  String
-  phoneNumber    String
-  text           String                @db.Text
+  id            String                 @id @default(uuid())
+  dedupeKey     String                 @unique
+  kind          String
+  recipientName String
+  phoneNumber   String
+  text          String                 @db.Text
+  mediaStorageKey String?
+  mediaFileName  String?
+  mediaMimeType  String?
   status         WhatsAppDeliveryStatus @default(PENDING)
-  attempts       Int                   @default(0)
-  nextAttemptAt  DateTime              @default(now())
-  claimedAt      DateTime?
-  sentAt         DateTime?
-  lastError      String?
-  createdAt      DateTime              @default(now())
+  attempts      Int                    @default(0)
+  nextAttemptAt DateTime               @default(now())
+  claimedAt     DateTime?
+  sentAt        DateTime?
+  lastError     String?
+  createdAt     DateTime               @default(now())
 
   @@index([status, nextAttemptAt])
   @@index([createdAt])

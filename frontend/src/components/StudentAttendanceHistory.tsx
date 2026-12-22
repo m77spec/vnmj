@@ -85,7 +85,7 @@ export default function StudentAttendanceHistory({ openingId }: { openingId: str
                             <div>
                                 <p className="text-sm font-bold text-white">{isAr ? session.titleAr : session.titleEn}</p>
                                 <p className="mt-1 text-xs text-gray-400">
-                                    {new Date(session.scheduledAt).toLocaleString(isAr ? 'ar-SA' : 'en-US', {
+                                    {new Date(session.scheduledAt).toLocaleString(isAr ? 'ar-SA-u-ca-gregory' : 'en-US', {
                                         dateStyle: 'medium',
                                         timeStyle: 'short',
                                     })}
