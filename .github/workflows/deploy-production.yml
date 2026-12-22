@@ -220,9 +220,16 @@ jobs:
           IMAGE_ADMIN: ${{ needs.publish-admin.outputs.image }}
         run: |
           port="${VPS_PORT:-22}"
-          test -n "$GHCR_READ_TOKEN" || { echo "GHCR_READ_TOKEN is not configured." >&2; exit 1; }
-          printf '%s\n' "$GHCR_READ_TOKEN" | ssh -i "$HOME/.ssh/id_ed25519" \
-            -p "$port" -T \
-            -o BatchMode=yes -o StrictHostKeyChecking=yes \
-            "$VPS_USER@$VPS_HOST" \
-            "IMAGE_BACKEND='$IMAGE_BACKEND' IMAGE_LEARNER='$IMAGE_LEARNER' IMAGE_ADMIN='$IMAGE_ADMIN' GHCR_USERNAME='$GHCR_USERNAME' RUN_ID='$GITHUB_RUN_ID' bash /tmp/laxalab-deploy-${GITHUB_RUN_ID}.sh"
+          if [[ -n "$GHCR_READ_TOKEN" ]]; then
+            printf '%s\n' "$GHCR_READ_TOKEN" | ssh -i "$HOME/.ssh/id_ed25519" \
+              -p "$port" -T \
+              -o BatchMode=yes -o StrictHostKeyChecking=yes \
+              "$VPS_USER@$VPS_HOST" \
+              "IMAGE_BACKEND='$IMAGE_BACKEND' IMAGE_LEARNER='$IMAGE_LEARNER' IMAGE_ADMIN='$IMAGE_ADMIN' GHCR_USERNAME='$GHCR_USERNAME' RUN_ID='$GITHUB_RUN_ID' bash /tmp/laxalab-deploy-${GITHUB_RUN_ID}.sh"
+          else
+            ssh -i "$HOME/.ssh/id_ed25519" \
+              -p "$port" -T \
+              -o BatchMode=yes -o StrictHostKeyChecking=yes \
+              "$VPS_USER@$VPS_HOST" \
+              "IMAGE_BACKEND='$IMAGE_BACKEND' IMAGE_LEARNER='$IMAGE_LEARNER' IMAGE_ADMIN='$IMAGE_ADMIN' GHCR_USERNAME='$GHCR_USERNAME' RUN_ID='$GITHUB_RUN_ID' bash /tmp/laxalab-deploy-${GITHUB_RUN_ID}.sh"
+          fi
