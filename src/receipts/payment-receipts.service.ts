@@ -5,18 +5,20 @@ import {
     Injectable,
     Logger,
     NotFoundException,
+    OnModuleDestroy,
     ServiceUnavailableException,
 } from '@nestjs/common';
 import { PaymentStatus, Prisma, Role } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import { existsSync, readFileSync } from 'fs';
 import { join } from 'path';
+import { Browser, chromium } from 'playwright-core';
 import { PrismaService } from '../prisma/prisma.service';
-import { readPrivateUpload, resolvePrivateUpload } from '../common/private-uploads';
-import { removeStoredUpload, storePrivateBuffer } from '../common/upload-storage';
+import { removeStoredUpload, replacePrivateBuffer, storePrivateBuffer } from '../common/upload-storage';
 import { EmailService } from '../email/email.service';
 import { WhatsAppService } from '../whatsapp/whatsapp.service';
-import { TDocumentDefinitions } from 'pdfmake/interfaces';
+import { buildReceiptInvoiceHtml } from './receipt-invoice.template';
+import { getReceiptStudentName } from './student-name';
 
 interface ReceiptSnapshot {
     id: string;
@@ -38,32 +40,25 @@ interface ReceiptSnapshot {
     createdAt: Date;
 }
 
-interface PdfPrinter {
-    createPdfKitDocument(definition: TDocumentDefinitions): NodeJS.ReadableStream & { end(): void };
-}
-
-interface PdfPrinterConstructor {
-    new(fonts: Record<string, { normal: string; bold: string; italics: string; bolditalics: string }>): PdfPrinter;
-}
-
-const PdfPrinter = require('pdfmake') as PdfPrinterConstructor;
 const RECEIPT_DIRECTORY = 'private/payment-receipts';
-const FONT_PATHS = [
-    join(process.cwd(), 'receipt-assets', 'NotoSansArabic.ttf'),
-    join(process.cwd(), 'src', 'receipts', 'assets', 'NotoSansArabic.ttf'),
-];
-const LOGO_PATHS = [
-    join(process.cwd(), 'receipt-assets', 'LaxaLab_LAXA_Mark_Primary.svg'),
-    join(process.cwd(), 'src', 'receipts', 'assets', 'LaxaLab_LAXA_Mark_Primary.svg'),
-];
-const SEAL_PATHS = [
-    join(process.cwd(), 'receipt-assets', 'LaxaLab_Academy_Seal.svg'),
-    join(process.cwd(), 'src', 'receipts', 'assets', 'LaxaLab_Academy_Seal.svg'),
-];
+const FONT_ASSETS = {
+    cairoRegular: 'Cairo-Regular.ttf',
+    cairoSemiBold: 'Cairo-SemiBold.ttf',
+    cairoBold: 'Cairo-Bold.ttf',
+};
+const CURRENCY_NAMES: Record<string, string> = {
+    SAR: 'ريال سعودي',
+    YER: 'ريال يمني',
+    USD: 'دولار أمريكي',
+    EUR: 'يورو',
+    AED: 'درهم إماراتي',
+    KWD: 'دينار كويتي',
+};
 
 @Injectable()
-export class PaymentReceiptsService {
+export class PaymentReceiptsService implements OnModuleDestroy {
     private readonly logger = new Logger(PaymentReceiptsService.name);
+    private browserPromise: Promise<Browser> | null = null;
 
     constructor(
         private readonly prisma: PrismaService,
@@ -77,12 +72,24 @@ export class PaymentReceiptsService {
 
         const payment = await this.prisma.payment.findUnique({
             where: { id: paymentId },
-            include: {
+            select: {
+                id: true,
+                status: true,
+                paidAt: true,
+                reviewedAt: true,
+                updatedAt: true,
+                studentId: true,
+                amount: true,
+                currency: true,
+                method: true,
+                provider: true,
+                couponCode: true,
                 student: { select: { id: true, email: true, metadata: true } },
                 opening: {
                     select: {
                         nameAr: true,
                         nameEn: true,
+                        price: true,
                         course: { select: { titleAr: true, titleEn: true } },
                     },
                 },
@@ -113,7 +120,13 @@ export class PaymentReceiptsService {
             paymentProvider: payment.provider,
             paidAt,
         };
-        const pdf = await this.createPdf({ ...snapshot, studentName });
+        const pdf = await this.createPdf({
+            ...snapshot,
+            studentName,
+            studentPhone: this.getStudentPhone(payment.student.metadata),
+            openingPrice: payment.opening.price,
+            couponCode: payment.couponCode,
+        });
         const storageKey = await storePrivateBuffer(
             RECEIPT_DIRECTORY,
             `${id}.pdf`,
@@ -206,13 +219,26 @@ export class PaymentReceiptsService {
     }
 
     async getPdf(id: string, requesterId: string, role: Role) {
-        const receipt = await this.prisma.paymentReceipt.findUnique({ where: { id } });
+        const receipt = await this.prisma.paymentReceipt.findUnique({
+            where: { id },
+            include: {
+                student: { select: { metadata: true } },
+                payment: { select: { couponCode: true, opening: { select: { price: true } } } },
+            },
+        });
         if (!receipt) throw new NotFoundException('Payment receipt not found');
         if (role === Role.STUDENT && receipt.studentId !== requesterId) {
             throw new ForbiddenException('You can only download your own payment receipts');
         }
-        const path = await resolvePrivateUpload(receipt.storageKey, ['payment-receipts']);
-        return { receipt, pdf: await readPrivateUpload(path) };
+        const pdf = await this.createPdf({
+            ...receipt,
+            studentName: this.getStudentName(receipt.student.metadata),
+            studentPhone: this.getStudentPhone(receipt.student.metadata),
+            openingPrice: receipt.payment.opening.price,
+            couponCode: receipt.payment.couponCode,
+        });
+        await replacePrivateBuffer(receipt.storageKey, pdf, 'application/pdf');
+        return { receipt, pdf };
     }
 
     @Cron(CronExpression.EVERY_MINUTE)
@@ -256,11 +282,23 @@ export class PaymentReceiptsService {
             return current?.emailSentAt && !force ? 'already-sent' : 'busy';
         }
 
-        const receipt = await this.prisma.paymentReceipt.findUnique({ where: { id } });
+        const receipt = await this.prisma.paymentReceipt.findUnique({
+            where: { id },
+            include: {
+                student: { select: { metadata: true } },
+                payment: { select: { couponCode: true, opening: { select: { price: true } } } },
+            },
+        });
         if (!receipt) throw new NotFoundException('Payment receipt not found');
         try {
-            const path = await resolvePrivateUpload(receipt.storageKey, ['payment-receipts']);
-            const pdf = await readPrivateUpload(path);
+            const pdf = await this.createPdf({
+                ...receipt,
+                studentName: this.getStudentName(receipt.student.metadata),
+                studentPhone: this.getStudentPhone(receipt.student.metadata),
+                openingPrice: receipt.payment.opening.price,
+                couponCode: receipt.payment.couponCode,
+            });
+            await replacePrivateBuffer(receipt.storageKey, pdf, 'application/pdf');
             const sent = await this.email.sendPaymentReceipt(receipt.studentEmail, {
                 receiptNumber: receipt.receiptNumber,
                 courseTitleAr: receipt.courseTitleAr,
@@ -378,191 +416,114 @@ export class PaymentReceiptsService {
         paymentId: string;
         studentEmail: string;
         studentName: string;
+        studentPhone: string;
         courseTitleAr: string;
         courseTitleEn: string;
         openingNameAr: string | null;
         openingNameEn: string | null;
         amount: Prisma.Decimal;
+        openingPrice: Prisma.Decimal;
+        couponCode: string | null;
         currency: string;
         paymentMethod: string | null;
         paymentProvider: string;
         paidAt: Date;
     }): Promise<Buffer> {
-        const fontPath = FONT_PATHS.find((path) => existsSync(path));
-        if (!fontPath) throw new Error('The bundled Arabic receipt font is missing');
-        const logoPath = LOGO_PATHS.find((path) => existsSync(path));
-        if (!logoPath) throw new Error('The bundled receipt logo is missing');
-        const sealPath = SEAL_PATHS.find((path) => existsSync(path));
-        if (!sealPath) throw new Error('The bundled academy receipt seal is missing');
-        const printer = new PdfPrinter({
-            NotoSansArabic: {
-                normal: fontPath,
-                bold: fontPath,
-                italics: fontPath,
-                bolditalics: fontPath,
-            },
-        });
-        const logoSvg = readFileSync(logoPath, 'utf8');
-        const sealSvg = readFileSync(sealPath, 'utf8');
-        const method = this.formatPaymentMethod(snapshot.paymentMethod, snapshot.paymentProvider);
-        const details: Array<[string, string, 'left' | 'right']> = [
-            ['اسم المستفيد', snapshot.studentName, 'right'],
-            ['البريد الإلكتروني', snapshot.studentEmail, 'left'],
-            ['رقم عملية الدفع', snapshot.paymentId, 'left'],
-            ['البرنامج التدريبي', snapshot.courseTitleAr, 'right'],
-            ...(snapshot.openingNameAr ? [['المجموعة التدريبية', snapshot.openingNameAr, 'right'] as [string, string, 'left' | 'right']] : []),
-            ['وسيلة الدفع', method, 'right'],
-            ['تاريخ السداد', new Intl.DateTimeFormat('ar-SA', {
-                dateStyle: 'long',
-                timeStyle: 'short',
-                timeZone: 'Asia/Riyadh',
-            }).format(snapshot.paidAt), 'right'],
-        ];
-        const definition: TDocumentDefinitions = {
-            pageSize: 'A4',
-            pageMargins: [42, 38, 42, 48],
-            defaultStyle: { font: 'NotoSansArabic', fontSize: 10, color: '#17243b' },
-            styles: {
-                brand: { fontSize: 17, bold: true, color: '#12305a' },
-                brandSubtitle: { fontSize: 8, color: '#62748a', margin: [0, 3, 0, 0] },
-                title: { fontSize: 21, bold: true, color: '#12305a', margin: [0, 12, 0, 0] },
-                section: { fontSize: 12, bold: true, color: '#12305a', margin: [0, 18, 0, 9] },
-                label: { fontSize: 9, bold: true, color: '#12305a' },
-                amountLabel: { fontSize: 11, bold: true, color: '#e8d4a3' },
-                amountValue: { fontSize: 24, bold: true, color: '#ffffff' },
-                footnote: { fontSize: 8, color: '#62748a', lineHeight: 1.5 },
-            },
-            footer: (currentPage, pageCount) => ({
-                columns: [
-                    { text: `صفحة ${currentPage} من ${pageCount}`, alignment: 'left' },
-                    { text: 'LaxaLab Academy  ·  سند قبض', alignment: 'right' },
-                ],
-                fontSize: 7,
-                color: '#7b8a9b',
-                margin: [44, 0, 44, 22],
-            }),
-            content: [
-                {
-                    columns: [
-                        {
-                            width: 132,
-                            table: {
-                                widths: ['*'],
-                                body: [[{
-                                    stack: [
-                                        { text: 'تم السداد', alignment: 'center', color: '#087443', bold: true, fontSize: 12 },
-                                        { text: 'حالة الدفع: مكتمل', alignment: 'center', color: '#52657b', fontSize: 8, margin: [0, 5, 0, 8] },
-                                        { text: snapshot.receiptNumber, alignment: 'center', fontSize: 8, color: '#52657b' },
-                                    ],
-                                    fillColor: '#f0f7f2',
-                                    margin: [8, 10, 8, 10],
-                                }]],
-                            },
-                            layout: { hLineWidth: () => 0, vLineWidth: () => 0 },
-                        },
-                        {
-                            width: '*',
-                            stack: [{
-                                columns: [
-                                    {
-                                        width: '*',
-                                        stack: [
-                                            { text: 'LaxaLab Academy', style: 'brand', alignment: 'right' },
-                                            { text: 'منصة التعليم والتدريب', style: 'brandSubtitle', alignment: 'right' },
-                                            { text: 'سند قبض إلكتروني', style: 'title', alignment: 'right' },
-                                        ],
-                                    },
-                                    { svg: logoSvg, width: 48, margin: [10, 0, 0, 0] },
-                                ],
-                                columnGap: 4,
-                            }],
-                        },
-                    ],
-                    columnGap: 16,
-                },
-                {
-                    canvas: [{ type: 'line', x1: 0, y1: 0, x2: 507, y2: 0, lineWidth: 2, lineColor: '#c6a15b' }],
-                    margin: [0, 17, 0, 0],
-                },
-                { text: 'بيانات عملية الدفع', style: 'section', alignment: 'right' },
-                {
-                    table: {
-                        widths: ['*', 145],
-                        body: details.map(([labelAr, value, valueAlignment]) => [
-                            { text: value, alignment: valueAlignment, margin: [9, 7, 9, 7] },
-                            {
-                                text: labelAr,
-                                style: 'label',
-                                alignment: 'right',
-                                fillColor: '#f5f7fa',
-                                margin: [7, 7, 7, 7],
-                            },
-                        ]),
-                    },
-                    layout: {
-                        hLineWidth: () => 0.5,
-                        vLineWidth: () => 0,
-                        hLineColor: () => '#e7ebf0',
-                        paddingLeft: () => 0,
-                        paddingRight: () => 0,
-                        paddingTop: () => 0,
-                        paddingBottom: () => 0,
-                    },
-                },
-                {
-                    table: {
-                        widths: ['*'],
-                        body: [[{
-                            stack: [
-                                { text: 'المبلغ الإجمالي المستلم', style: 'amountLabel', alignment: 'center' },
-                                {
-                                    text: this.formatCurrency(snapshot.amount, snapshot.currency),
-                                    style: 'amountValue',
-                                    alignment: 'center',
-                                    margin: [0, 7, 0, 0],
-                                },
-                            ],
-                            fillColor: '#102a43',
-                            margin: [10, 8, 10, 8],
-                        }]],
-                    },
-                    layout: {
-                        hLineWidth: () => 0,
-                        vLineWidth: () => 0,
-                        paddingLeft: () => 0,
-                        paddingRight: () => 0,
-                        paddingTop: () => 0,
-                        paddingBottom: () => 0,
-                    },
-                    margin: [0, 8, 0, 0],
-                },
-                {
-                    columns: [
-                        {
-                            width: '*',
-                            text: 'هذا السند إثبات استلام للمبلغ الموضح مقابل البرنامج التدريبي، ولا يُعد فاتورة ضريبية.',
-                            style: 'footnote',
-                            alignment: 'right',
-                            margin: [0, 23, 12, 0],
-                        },
-                        { svg: sealSvg, width: 88, alignment: 'right' },
-                    ],
-                    columnGap: 8,
-                    margin: [0, 8, 0, 0],
-                },
-            ],
+        const findAsset = (filename: string) => [
+            join(process.cwd(), 'receipt-assets', filename),
+            join(process.cwd(), 'src', 'receipts', 'assets', filename),
+        ].find((path) => existsSync(path));
+        const readAsset = (filename: string) => {
+            const path = findAsset(filename);
+            if (!path) throw new Error(`The bundled receipt asset ${filename} is missing`);
+            return readFileSync(path, 'utf8');
         };
-
-        const document = printer.createPdfKitDocument(definition);
-        return new Promise<Buffer>((resolve, reject) => {
-            const chunks: Buffer[] = [];
-            document.on('data', (chunk: Buffer | Uint8Array) => {
-                chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-            });
-            document.on('error', reject);
-            document.on('end', () => resolve(Buffer.concat(chunks)));
-            document.end();
+        const readFontAsset = (filename: string) => {
+            const path = findAsset(filename);
+            if (!path) throw new Error(`The bundled receipt font ${filename} is missing`);
+            return readFileSync(path);
+        };
+        const hasDiscount = Boolean(snapshot.couponCode)
+            && snapshot.openingPrice.greaterThan(snapshot.amount);
+        const formatDate = new Intl.DateTimeFormat('ar-SA', {
+            dateStyle: 'long',
+            timeZone: 'Asia/Riyadh',
         });
+        const currencyName = CURRENCY_NAMES[snapshot.currency.toUpperCase()]
+            ?? snapshot.currency.toUpperCase();
+        const html = buildReceiptInvoiceHtml({
+            receiptNumber: snapshot.receiptNumber,
+            paymentId: snapshot.paymentId,
+            studentName: snapshot.studentName,
+            studentEmail: snapshot.studentEmail,
+            studentPhone: snapshot.studentPhone || 'غير مسجل',
+            courseTitleAr: snapshot.courseTitleAr,
+            courseDescription: snapshot.openingNameAr || 'برنامج تدريبي',
+            paymentMethod: this.formatPaymentMethod(snapshot.paymentMethod, snapshot.paymentProvider),
+            issuedAt: formatDate.format(snapshot.paidAt),
+            amount: this.formatAmount(snapshot.amount),
+            subtotal: this.formatAmount(hasDiscount ? snapshot.openingPrice : snapshot.amount),
+            discount: hasDiscount
+                ? this.formatAmount(snapshot.openingPrice.minus(snapshot.amount))
+                : null,
+            currencyName,
+        }, {
+            logoSvg: readAsset('LaxaLab_LAXA_Mark_Primary.svg'),
+            sealSvg: readAsset('LaxaLab_Academy_Seal.svg'),
+            cairoRegular: readFontAsset(FONT_ASSETS.cairoRegular),
+            cairoSemiBold: readFontAsset(FONT_ASSETS.cairoSemiBold),
+            cairoBold: readFontAsset(FONT_ASSETS.cairoBold),
+        });
+        const executablePath = [
+            process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
+            process.env.CHROMIUM_PATH,
+            process.platform === 'win32' && process.env.ProgramFiles
+                ? join(process.env.ProgramFiles, 'Google', 'Chrome', 'Application', 'chrome.exe')
+                : undefined,
+            process.platform === 'win32' && process.env['ProgramFiles(x86)']
+                ? join(process.env['ProgramFiles(x86)']!, 'Microsoft', 'Edge', 'Application', 'msedge.exe')
+                : undefined,
+            '/usr/bin/chromium',
+            '/usr/bin/chromium-browser',
+        ].find((path) => path && existsSync(path));
+        if (!executablePath) throw new Error('Chromium is required to generate payment receipt PDFs');
+
+        const browser = await this.getBrowser(executablePath);
+        const page = await browser.newPage();
+        try {
+            await page.setContent(html, { waitUntil: 'load', timeout: 30_000 });
+            const fontsReady = await page.evaluate(async () => {
+                await document.fonts.ready;
+                return ['400', '600', '700'].every((weight) => document.fonts.check(`${weight} 12px Cairo`));
+            });
+            if (!fontsReady) throw new Error('Cairo Arabic fonts could not be loaded for the receipt');
+
+            const pdf = await page.pdf({
+                format: 'A4',
+                printBackground: true,
+                preferCSSPageSize: true,
+                margin: { top: '0mm', right: '0mm', bottom: '0mm', left: '0mm' },
+            });
+            return Buffer.from(pdf);
+        } finally {
+            await page.close();
+        }
+    }
+
+    private async getBrowser(executablePath: string): Promise<Browser> {
+        if (!this.browserPromise) {
+            this.browserPromise = chromium.launch({
+                executablePath,
+                headless: true,
+                args: ['--no-sandbox', '--disable-dev-shm-usage'],
+            });
+        }
+        try {
+            return await this.browserPromise;
+        } catch (error) {
+            this.browserPromise = null;
+            throw error;
+        }
     }
 
     private formatAmount(amount: Prisma.Decimal) {
@@ -584,24 +545,20 @@ export class PaymentReceiptsService {
     }
 
     private getStudentName(metadata: Prisma.JsonValue | null) {
-        if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) return 'غير مسجل';
-
-        for (const key of ['nameAr', 'fullName', 'nameEn'] as const) {
-            const name = metadata[key];
-            if (typeof name === 'string' && name.trim()) return name.trim();
-        }
-
-        return 'غير مسجل';
+        return getReceiptStudentName(metadata);
     }
 
-    private formatCurrency(amount: Prisma.Decimal, currency: string) {
-        return new Intl.NumberFormat('ar-SA', {
-            style: 'currency',
-            currency,
-            currencyDisplay: 'name',
-            minimumFractionDigits: 2,
-            maximumFractionDigits: 2,
-        }).format(Number(amount));
+    private getStudentPhone(metadata: Prisma.JsonValue | null): string {
+        if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) return '';
+        const phone = metadata.phone;
+        return typeof phone === 'string' ? phone.trim() : '';
+    }
+
+    async onModuleDestroy() {
+        if (!this.browserPromise) return;
+        const browser = await this.browserPromise;
+        await browser.close();
+        this.browserPromise = null;
     }
 
     private async removeGeneratedFile(storageKey: string) {

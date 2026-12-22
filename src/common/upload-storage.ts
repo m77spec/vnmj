@@ -8,8 +8,9 @@ import {
 import { Upload } from '@aws-sdk/lib-storage';
 import { BadRequestException } from '@nestjs/common';
 import { Request } from 'express';
+import { randomUUID } from 'crypto';
 import { mkdirSync } from 'fs';
-import { mkdir, unlink, writeFile } from 'fs/promises';
+import { mkdir, rename, unlink, writeFile } from 'fs/promises';
 import { diskStorage, StorageEngine } from 'multer';
 import { dirname, join, resolve, sep } from 'path';
 import { Transform } from 'stream';
@@ -223,6 +224,47 @@ export async function storePrivateBuffer(
     await mkdir(dirname(filePath), { recursive: true, mode: 0o700 });
     await writeFile(filePath, buffer, { flag: 'wx', mode: 0o600 });
     return `/${key}`;
+}
+
+export async function replacePrivateBuffer(
+    storageKey: string,
+    buffer: Buffer,
+    contentType: string,
+): Promise<void> {
+    const key = objectKey(storageKey);
+    if (!key.startsWith('uploads/private/')) {
+        throw new BadRequestException('Private files must be stored under uploads/private');
+    }
+
+    if (isObjectStorageEnabled()) {
+        await getClient().send(new PutObjectCommand({
+            Bucket: getBucket(),
+            Key: key,
+            Body: buffer,
+            ContentType: contentType,
+            CacheControl: 'private, no-store',
+        }));
+        return;
+    }
+
+    const root = resolve(join(process.cwd(), 'uploads'));
+    const filePath = resolve(join(process.cwd(), key));
+    if (!filePath.startsWith(root + sep)) throw new BadRequestException('Invalid private upload path');
+    await mkdir(dirname(filePath), { recursive: true, mode: 0o700 });
+    const temporaryPath = `${filePath}.${randomUUID()}.tmp`;
+    await writeFile(temporaryPath, buffer, { flag: 'wx', mode: 0o600 });
+    try {
+        await rename(temporaryPath, filePath);
+    } catch (error) {
+        try {
+            await unlink(temporaryPath);
+        } catch (cleanupError) {
+            if ((cleanupError as NodeJS.ErrnoException).code !== 'ENOENT') {
+                throw new AggregateError([error, cleanupError], 'Could not replace the private file');
+            }
+        }
+        throw error;
+    }
 }
 
 export function uploadUrl(file: StoredMulterFile): string {

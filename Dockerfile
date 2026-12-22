@@ -38,10 +38,11 @@ WORKDIR /usr/src/app
 
 ENV NODE_ENV=production
 ENV WHATSAPP_DATA_DIR=/usr/src/app/uploads/private/whatsapp
+ENV PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=/usr/bin/chromium
 
 # Prisma requires OpenSSL to run its query engine on Alpine
 # su-exec lets the entrypoint fix volume ownership then drop to a non-root user
-RUN apk add --no-cache openssl libc6-compat su-exec
+RUN apk add --no-cache openssl libc6-compat su-exec chromium
 
 # Safe build-time default; overridden at runtime by Railway env vars
 ENV DATABASE_URL="postgresql://user:pass@localhost:5432/db"
@@ -49,10 +50,12 @@ ENV DATABASE_URL="postgresql://user:pass@localhost:5432/db"
 COPY package*.json ./
 COPY prisma ./prisma/
 COPY scripts/bootstrap-admin.mjs ./scripts/bootstrap-admin.mjs
-COPY src/receipts/assets/NotoSansArabic.ttf ./receipt-assets/NotoSansArabic.ttf
 COPY src/receipts/assets/LaxaLab_LAXA_Mark_Primary.svg ./receipt-assets/LaxaLab_LAXA_Mark_Primary.svg
 COPY src/receipts/assets/LaxaLab_Academy_Seal.svg ./receipt-assets/LaxaLab_Academy_Seal.svg
-COPY src/receipts/assets/OFL.txt ./receipt-assets/OFL.txt
+COPY src/receipts/assets/Cairo-Regular.ttf ./receipt-assets/Cairo-Regular.ttf
+COPY src/receipts/assets/Cairo-SemiBold.ttf ./receipt-assets/Cairo-SemiBold.ttf
+COPY src/receipts/assets/Cairo-Bold.ttf ./receipt-assets/Cairo-Bold.ttf
+COPY src/receipts/assets/Cairo-OFL.txt ./receipt-assets/Cairo-OFL.txt
 
 # Install ONLY production dependencies
 RUN npm ci --only=production
