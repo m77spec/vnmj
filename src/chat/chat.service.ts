@@ -325,9 +325,6 @@ export class ChatService {
             return resolved === room.openingId;
         }
 
-        const isMember = await this.prisma.chatRoomMember.findUnique({ where: { roomId_userId: { roomId, userId } } });
-        if (isMember) return true;
-
         if (opening && opening.instructorId === userId) return true;
 
         // The course's own instructor is not necessarily the batch's instructor
@@ -527,6 +524,8 @@ export class ChatService {
             where.studentId = userId;
         } else if (role === Role.INSTRUCTOR) {
             where.instructorId = userId;
+        } else if (!this.isOversight(role)) {
+            throw new ForbiddenException('You do not have access to direct course chats');
         }
 
         const chats = await this.prisma.directChat.findMany({

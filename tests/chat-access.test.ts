@@ -287,6 +287,29 @@ describe('batch chat: the room list is an allow-list, even when empty', () => {
         assert.deepEqual(rooms.map((r: any) => r.name), ['Mine']);
     });
 
+    test('a stale room member row does not authorize a demoted finance user', async () => {
+        const { service } = makeHarness({
+            enrollments: [],
+            openings: [{ id: 'o1', instructorId: 'teach-1', courseId: 'c1' }],
+            rooms: [{ id: 'r1', openingId: 'o1', nameEn: 'Batch', members: [] }],
+            roomMembers: [{ roomId: 'r1', userId: 'finance-1' }],
+            users: [{ id: 'finance-1', role: Role.FINANCE }],
+        });
+
+        assert.equal(await service.userHasRoomAccess('r1', 'finance-1'), false);
+    });
+
+    test('finance users cannot enumerate course direct chats', async () => {
+        const { service } = makeHarness({
+            course: { id: 'c1', instructorId: 'teach-1' },
+        });
+
+        await assert.rejects(
+            () => service.getDirectChatsForCourse('c1', 'finance-1', Role.FINANCE),
+            /do not have access/i,
+        );
+    });
+
     test('oversight roles still see every room', async () => {
         const { service } = makeHarness({
             rooms: [
