@@ -966,6 +966,14 @@ describe('PLATFORM: CORS permits the headers the frontend actually sends', () =>
         );
     });
 
+    test('course import idempotency header is allowed', () => {
+        const allowed = corsAllowedHeaders().map(h => h.toLowerCase());
+        assert.ok(
+            allowed.includes('idempotency-key'),
+            `idempotency-key missing from allowedHeaders: ${allowed.join(', ')}`,
+        );
+    });
+
     describe('OPERATIONS: device event history', () => {
         test('returns a stable, bounded first page and counts the complete history', async () => {
             let query: any;

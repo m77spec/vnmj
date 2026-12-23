@@ -261,7 +261,7 @@ async function bootstrap() {
         // why the grant could not reach the API until it was named here.
         // `X-Step-Up-Code` is the Phase 5 step-up header (fresh TOTP for
         // privileged mutations).
-        allowedHeaders: 'Content-Type, Accept, Authorization, X-Ops-Grant, X-Step-Up-Code',
+        allowedHeaders: 'Content-Type, Accept, Authorization, X-Ops-Grant, X-Step-Up-Code, Idempotency-Key',
     });
 
     // Phase 8 — server-side half of the origin split. CORS above already keeps
