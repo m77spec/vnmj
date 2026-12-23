@@ -7,6 +7,7 @@ import { useI18n } from '@/lib/i18n-context';
 import { BookOpen, Clock, CheckCircle, XCircle, GraduationCap, Award, CreditCard, ChevronRight, Video, Search, SlidersHorizontal, X, CalendarClock } from 'lucide-react';
 import StudentSessionList, { StudentLiveSession } from '@/components/StudentSessionList';
 import Link from 'next/link';
+import { formatPrice } from '@/lib/format';
 
 interface Enrollment {
     id: string;
@@ -28,6 +29,7 @@ interface Enrollment {
         nameAr?: string | null;
         nameEn?: string | null;
         price: string;
+        currency?: string | null;
         startDate?: string | null;
         endDate?: string | null;
         deliveryMode?: string | null;
@@ -344,7 +346,10 @@ export default function MyCoursesPage() {
                                     <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs font-semibold text-gray-500 dark:text-gray-400">
                                         {enrollment.opening?.price != null && (
                                             <span className="font-bold text-emerald-700 dark:text-emerald-300">
-                                                ${enrollment.opening.price}
+                                                {formatPrice(enrollment.opening.price, {
+                                                    currency: enrollment.opening.currency || 'YER',
+                                                    locale,
+                                                })}
                                             </span>
                                         )}
                                         <span>

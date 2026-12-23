@@ -64,6 +64,8 @@ describe('refund processing', () => {
         assert.deepEqual(where.OR, [
             { provider: 'STRIPE' },
             { provider: 'MANUAL', receiptFileUrl: { not: null } },
+            { provider: 'MANUAL', receipt: { isNot: null } },
+            { provider: 'MANUAL', enrollment: { is: { receiptFileUrl: { not: null } } } },
         ]);
     });
 
@@ -142,6 +144,42 @@ describe('refund processing', () => {
         assert.equal(started[0].reason, 'no_window');
         assert.equal(ended[0].eligible, false);
         assert.equal(ended[0].reason, 'no_window');
+    });
+
+    test('keeps refunds available for an OPEN batch even when its scheduled start date passed', async () => {
+        const prisma = {
+            enrollment: {
+                findMany: async () => [{ id: 'enrollment-1', courseId: 'course-1', openingId: 'opening-1' }],
+            },
+            payment: {
+                findMany: async () => [{
+                    id: 'payment-1',
+                    openingId: 'opening-1',
+                    enrollmentId: 'enrollment-1',
+                    amount: 80,
+                    currency: 'YER',
+                    opening: {
+                        id: 'opening-1',
+                        courseId: 'course-1',
+                        status: 'OPEN',
+                        startDate: new Date(Date.now() - 10 * 24 * 60 * 60 * 1000),
+                        refundWindowDays: 0,
+                        course: { id: 'course-1', titleEn: 'Course' },
+                    },
+                }],
+            },
+            refundRequest: { findMany: async () => [] },
+        };
+        const service = new RefundsService(
+            prisma as unknown as PrismaService,
+            noSideEffects.audit,
+            noSideEffects.notifications,
+            noSideEffects.chat,
+        );
+
+        const [item] = await service.getMyEligibility('student-1');
+
+        assert.equal(item.eligible, true);
     });
 
     test('allows requests during the opening grace period but not after it expires', async () => {
@@ -228,6 +266,8 @@ describe('refund processing', () => {
             OR: [
                 { provider: 'STRIPE' },
                 { provider: 'MANUAL', receiptFileUrl: { not: null } },
+                { provider: 'MANUAL', receipt: { isNot: null } },
+                { provider: 'MANUAL', enrollment: { is: { receiptFileUrl: { not: null } } } },
             ],
             enrollment: { studentId: 'student-1', status: EnrollmentStatus.APPROVED },
         });

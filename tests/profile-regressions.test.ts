@@ -387,6 +387,18 @@ describe('course completion percentage', () => {
         assert.deepEqual(out[0].opening, { id: 'o1', status: 'OPEN' }, 'my-courses still reads these');
         assert.equal(out[0].course._count.modules, 4, 'the raw count is still available');
     });
+
+    test('selects the opening currency for localized my-courses prices', async () => {
+        let query: any;
+        const prisma = {
+            enrollment: { findMany: (args: any) => { query = args; return Promise.resolve([]); } },
+        };
+        const service = new EnrollmentsService(prisma as any, noopService, noopService as any, {} as any, {} as any);
+
+        await service.getMyEnrollments('s1');
+
+        assert.equal(query.include.opening.select.currency, true);
+    });
 });
 
 /**

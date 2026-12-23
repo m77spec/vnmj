@@ -237,6 +237,7 @@ export class EnrollmentsService {
                         nameAr: true,
                         nameEn: true,
                         price: true,
+                        currency: true,
                         priceOld: true,
                         startDate: true,
                         endDate: true,

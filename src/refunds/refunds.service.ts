@@ -20,6 +20,8 @@ const PAID_PAYMENT_EVIDENCE: Prisma.PaymentWhereInput = {
     OR: [
         { provider: 'STRIPE' },
         { provider: 'MANUAL', receiptFileUrl: { not: null } },
+        { provider: 'MANUAL', receipt: { isNot: null } },
+        { provider: 'MANUAL', enrollment: { is: { receiptFileUrl: { not: null } } } },
     ],
 };
 
@@ -83,9 +85,9 @@ export class RefundsService {
         now: number,
     ): boolean {
         if (opening.status === 'ENDED') return false;
+        if (opening.status && opening.status !== 'STARTED') return true;
         const startsAt = opening.startDate?.getTime() ?? null;
-        const notStarted = opening.status !== 'STARTED' && (startsAt === null || now < startsAt);
-        if (notStarted) return true;
+        if (opening.status !== 'STARTED' && (startsAt === null || now < startsAt)) return true;
         const deadline = this.deadlineOf(opening.startDate, opening.refundWindowDays);
         return !!deadline && now <= deadline.getTime();
     }
