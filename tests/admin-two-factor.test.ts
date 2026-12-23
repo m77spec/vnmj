@@ -1,6 +1,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { NotFoundException } from '@nestjs/common';
+import { ForbiddenException, NotFoundException } from '@nestjs/common';
+import { Role } from '@prisma/client';
 import { UsersService } from '../src/users/users.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { AuditService } from '../src/audit/audit.service';
@@ -76,5 +77,30 @@ describe('admin two-factor reset', () => {
         );
 
         await assert.rejects(() => service.disableUserTwoFactor('missing', 'admin-1'), NotFoundException);
+    });
+
+    test('refuses to reset two-factor authentication for privileged accounts', async () => {
+        for (const role of [Role.ADMIN, Role.FINANCE, Role.COURSE_MANAGER]) {
+            const service = new UsersService(
+                {
+                    user: {
+                        findUnique: async () => ({
+                            id: 'target-1',
+                            email: 'privileged@example.test',
+                            role,
+                            twoFactorEnabled: true,
+                        }),
+                        update: async () => assert.fail('must not change a privileged account'),
+                    },
+                } as unknown as PrismaService,
+                {} as AuditService,
+                {} as UserCacheService,
+            );
+
+            await assert.rejects(
+                () => service.disableUserTwoFactor('target-1', 'admin-1'),
+                (error: unknown) => error instanceof ForbiddenException,
+            );
+        }
     });
 });

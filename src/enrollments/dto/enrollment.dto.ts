@@ -1,4 +1,4 @@
-import { IsEnum, IsOptional, IsString, MaxLength } from 'class-validator';
+import { IsEnum, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export enum ReviewDecision {
@@ -16,6 +16,16 @@ export class ReviewEnrollmentDto {
     @IsString()
     @MaxLength(2000)
     notes?: string;
+
+    @ApiProperty({ description: 'Current password of the reviewing finance user' })
+    @IsString()
+    @MinLength(1)
+    currentPassword!: string;
+
+    @ApiPropertyOptional({ description: 'Specific payment record being reviewed from the finance ledger' })
+    @IsOptional()
+    @IsString()
+    paymentId?: string;
 }
 
 export class ReserveCourseDto {

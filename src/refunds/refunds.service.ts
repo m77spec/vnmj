@@ -78,6 +78,18 @@ export class RefundsService {
         return new Date(startDate.getTime() + (days ?? 0) * DAY_MS);
     }
 
+    private isRefundEligible(
+        opening: { status?: string; startDate: Date | null; refundWindowDays: number | null },
+        now: number,
+    ): boolean {
+        if (opening.status === 'ENDED') return false;
+        const startsAt = opening.startDate?.getTime() ?? null;
+        const notStarted = opening.status !== 'STARTED' && (startsAt === null || now < startsAt);
+        if (notStarted) return true;
+        const deadline = this.deadlineOf(opening.startDate, opening.refundWindowDays);
+        return !!deadline && now <= deadline.getTime();
+    }
+
     /**
      * Paid courses the signed-in student can request a refund for, plus the
      * ones they already did (or that closed). Computed from PAID payments so it
@@ -106,6 +118,7 @@ export class RefundsService {
                             id: true,
                             nameAr: true,
                             nameEn: true,
+                            status: true,
                             startDate: true,
                             refundWindowDays: true,
                             courseId: true,
@@ -139,6 +152,7 @@ export class RefundsService {
                 const opening = p.opening;
                 const deadline = this.deadlineOf(opening?.startDate ?? null, opening?.refundWindowDays ?? null);
                 const existing = byPayment.get(p.id) ?? null;
+                const eligibleNow = this.isRefundEligible(opening, now);
 
                 return {
                     paymentId: p.id,
@@ -157,12 +171,12 @@ export class RefundsService {
                     startDate: opening?.startDate ?? null,
                     refundWindowDays: opening?.refundWindowDays ?? null,
                     deadline,
-                    eligible: (!existing || existing.status === RefundStatus.REJECTED) && !!deadline && now <= deadline.getTime(),
+                    eligible: (!existing || existing.status === RefundStatus.REJECTED) && eligibleNow,
                     reason: existing && existing.status !== RefundStatus.REJECTED
                         ? 'already_requested'
-                        : !deadline
+                        : !eligibleNow && !deadline
                             ? 'no_window'
-                            : now > deadline.getTime()
+                            : !eligibleNow
                                 ? 'window_closed'
                                 : null,
                     requestId: existing?.id ?? null,
@@ -214,8 +228,8 @@ export class RefundsService {
 
         const opening = payment.opening;
         const deadline = this.deadlineOf(opening?.startDate ?? null, opening?.refundWindowDays ?? null);
-        if (!deadline) throw new BadRequestException('Refunds are not available for this course');
-        if (Date.now() > deadline.getTime()) {
+        if (!this.isRefundEligible(opening, Date.now())) {
+            if (!deadline) throw new BadRequestException('Refunds are not available for this course');
             throw new BadRequestException('The refund window for this course has closed');
         }
 

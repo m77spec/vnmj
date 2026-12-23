@@ -7,6 +7,15 @@ interface EmailAttachment {
     content: Buffer;
 }
 
+function escapeHtml(value: string): string {
+    return value
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
 @Injectable()
 export class EmailService {
     private readonly logger = new Logger('EmailService');
@@ -181,15 +190,19 @@ export class EmailService {
             const label = [actionLabelAr, actionLabelEn].filter(Boolean).join(' / ');
             action = this.actionButton(actionUrl, label);
         }
+        const safeSubjectAr = escapeHtml(subjectAr);
+        const safeSubjectEn = escapeHtml(subjectEn);
+        const safeBodyAr = escapeHtml(bodyAr || '').replace(/\n/g, '<br/>');
+        const safeBodyEn = escapeHtml(bodyEn || '').replace(/\n/g, '<br/>');
         const html = this.layout(
-            `${subjectEn} | ${subjectAr}`,
+            `${safeSubjectEn} | ${safeSubjectAr}`,
             `<div dir="rtl" lang="ar" style="border-bottom:1px solid #e6ebf0;padding-bottom:16px;margin-bottom:16px">
-              <div style="font-weight:700;color:#0f2a43;margin-bottom:6px">${subjectAr}</div>
-              <p style="color:#3d4a56;line-height:1.7;margin:0">${(bodyAr || '').replace(/\n/g, '<br/>')}</p>
+              <div style="font-weight:700;color:#0f2a43;margin-bottom:6px">${safeSubjectAr}</div>
+              <p style="color:#3d4a56;line-height:1.7;margin:0">${safeBodyAr}</p>
             </div>
             <div dir="ltr" lang="en" style="padding-bottom:16px">
-              <div style="font-weight:700;color:#0f2a43;margin-bottom:6px">${subjectEn}</div>
-              <p style="color:#3d4a56;line-height:1.7;margin:0">${(bodyEn || '').replace(/\n/g, '<br/>')}</p>
+              <div style="font-weight:700;color:#0f2a43;margin-bottom:6px">${safeSubjectEn}</div>
+              <p style="color:#3d4a56;line-height:1.7;margin:0">${safeBodyEn}</p>
             </div>
             ${action}`
         );

@@ -448,6 +448,10 @@ export default function MyCoursesPage() {
                                                     {t('myCourses.view_grades')}
                                                 </Link>
                                             </>
+                                        ) : enrollment.status === 'REJECTED' ? (
+                                            <Link href={`/courses/${enrollment.course.id}`} className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-brand-gold to-brand-gold-light px-4 py-3 text-sm font-black text-brand-navy-dark transition hover:shadow-md">
+                                                <CreditCard size={15} /> {t('explore.upload_new_receipt')}
+                                            </Link>
                                         ) : paymentDue(enrollment) ? (
                                             <Link href="/dashboard/payments" className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-brand-gold to-brand-gold-light px-4 py-3 text-sm font-black text-brand-navy-dark transition hover:shadow-md">
                                                 <CreditCard size={15} /> {t('myCourses.pay_now')}

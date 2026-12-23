@@ -371,9 +371,9 @@ model CourseOpening {
   startDate           DateTime?
   endDate             DateTime?
   enrollmentDeadline  DateTime?
-  // Days after `startDate` during which a student may request a refund for
-  // this batch. NULL = refunds are disabled for the opening. Set by staff
-  // when they open/schedule the batch.
+  // Days after `startDate` during which an eligible student may request a
+  // refund. Before the batch starts, eligible students may request regardless
+  // of this value. NULL means there is no grace period after the start date.
   refundWindowDays    Int?
   // Fees for this opening (each opening can have its own price/discount)
   price               Decimal             @db.Decimal(10, 2)

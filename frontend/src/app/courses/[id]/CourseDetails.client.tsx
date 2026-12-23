@@ -720,25 +720,37 @@ export default function CourseDetailsPage({ initialCourse }: { initialCourse?: C
                         {/* Enrollment status replaces the CTA once the student has a record. */}
                         <div className="flex w-full flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-3">
                             {access?.enrollmentStatus ? (
-                                <div
-                                    role="status"
-                                    className={`inline-flex items-center gap-2 rounded-2xl border px-6 py-3.5 font-black ${
-                                        access.enrollmentStatus === 'APPROVED' || access.enrollmentStatus === 'RESERVED'
-                                            ? 'border-emerald-400/30 bg-emerald-500/10 text-emerald-100'
-                                            : access.enrollmentStatus === 'REJECTED' || access.enrollmentStatus === 'REVOKED'
-                                                ? 'border-red-400/30 bg-red-500/10 text-red-100'
-                                                : 'border-amber-300/30 bg-amber-500/10 text-amber-100'
-                                    }`}
-                                >
-                                    {access.enrollmentStatus === 'APPROVED' || access.enrollmentStatus === 'RESERVED'
-                                        ? <CheckCircle size={18} />
-                                        : <Clock size={18} />}
-                                    {access.enrollmentStatus === 'APPROVED' ? t('explore.enrollment_approved')
-                                        : access.enrollmentStatus === 'RESERVED' ? t('explore.enrollment_reserved')
-                                            : access.enrollmentStatus === 'PENDING' ? t('explore.enrollment_pending')
-                                                : access.enrollmentStatus === 'REJECTED' ? t('explore.enrollment_rejected')
-                                                    : t('explore.enrollment_revoked')}
-                                </div>
+                                <>
+                                    <div
+                                        role="status"
+                                        className={`inline-flex items-center gap-2 rounded-2xl border px-6 py-3.5 font-black ${
+                                            access.enrollmentStatus === 'APPROVED' || access.enrollmentStatus === 'RESERVED'
+                                                ? 'border-emerald-400/30 bg-emerald-500/10 text-emerald-100'
+                                                : access.enrollmentStatus === 'REJECTED' || access.enrollmentStatus === 'REVOKED'
+                                                    ? 'border-red-400/30 bg-red-500/10 text-red-100'
+                                                    : 'border-amber-300/30 bg-amber-500/10 text-amber-100'
+                                        }`}
+                                    >
+                                        {access.enrollmentStatus === 'APPROVED' || access.enrollmentStatus === 'RESERVED'
+                                            ? <CheckCircle size={18} />
+                                            : <Clock size={18} />}
+                                        {access.enrollmentStatus === 'APPROVED' ? t('explore.enrollment_approved')
+                                            : access.enrollmentStatus === 'RESERVED' ? t('explore.enrollment_reserved')
+                                                : access.enrollmentStatus === 'PENDING' ? t('explore.enrollment_pending')
+                                                    : access.enrollmentStatus === 'REJECTED' ? t('explore.enrollment_rejected')
+                                                        : t('explore.enrollment_revoked')}
+                                    </div>
+                                    {access.enrollmentStatus === 'REJECTED' && opening && (
+                                        <button
+                                            type="button"
+                                            onClick={() => handleEnrollClick(opening)}
+                                            className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-brand-gold to-brand-gold-dark px-6 py-3.5 font-black text-ink-on-gold shadow-lg shadow-brand-gold/20 transition hover:from-brand-gold-light hover:to-brand-gold sm:w-auto"
+                                        >
+                                            <BookOpen size={18} />
+                                            {t('explore.upload_new_receipt')}
+                                        </button>
+                                    )}
+                                </>
                             ) : opening ? (
                                 <>
                                     <button onClick={() => handleEnrollClick(opening)} className="w-full sm:w-auto justify-center bg-gradient-to-r from-brand-gold to-brand-gold-dark hover:from-brand-gold-light hover:to-brand-gold text-ink-on-gold flex items-center gap-3 font-black py-4 px-5 sm:px-8 rounded-2xl shadow-xl shadow-brand-gold/25 transition-all duration-300 hover:-translate-y-0.5 cursor-pointer">

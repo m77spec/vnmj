@@ -1,4 +1,6 @@
-import { Controller, Get, Post, Patch, Delete, Body, Param, Request, UseGuards } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Delete, Body, Param, Request, Res, UseGuards } from '@nestjs/common';
+import { basename } from 'path';
+import { Response } from 'express';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { PaymentsService } from './payments.service';
 import { CurrenciesService } from './currencies.service';
@@ -10,6 +12,7 @@ import { RequirePermissions } from '../auth/decorators/permissions.decorator';
 import { PERMISSIONS } from '../auth/permissions/permissions';
 import { Role } from '@prisma/client';
 import { CheckoutDto } from './dto/commerce.dto';
+import { readPrivateUpload } from '../common/private-uploads';
 
 const ALL_ROLES = ['STUDENT', 'INSTRUCTOR', 'COURSE_MANAGER', 'FINANCE', 'ADMIN'];
 
@@ -45,6 +48,20 @@ export class CommerceController {
     @Get('payments')
   allPayments() {
     return this.payments.listAll();
+  }
+
+  @ApiOperation({ summary: 'View a private receipt belonging to a payment (finance/admin)' })
+  @Roles(Role.ADMIN, Role.FINANCE)
+  @RequirePermissions(PERMISSIONS.PAYMENTS_READ)
+  @Get('payments/:id/receipt')
+  async paymentReceipt(@Param('id') id: string, @Res() res: Response) {
+    const abs = await this.payments.getReceiptPath(id);
+    const content = await readPrivateUpload(abs);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+    res.setHeader('Content-Disposition', `inline; filename="${basename(abs).replace(/["\\\r\n]/g, '')}"`);
+    res.type(basename(abs));
+    return res.send(content);
   }
 
   @ApiOperation({ summary: 'Cancel a pending payment (owner student, admin, or finance)' })

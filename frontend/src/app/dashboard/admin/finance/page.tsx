@@ -48,11 +48,17 @@ interface Enrollment {
 interface Payment {
     id: string;
     amount: number | string;
+    currency: string;
     status: string;
+    provider: string;
     method?: string | null;
     createdAt: string;
-    user?: { email: string } | null;
+    hasReceipt: boolean;
+    enrollmentId?: string | null;
+    student?: { id: string; email: string; fullName: string } | null;
     enrollment?: {
+        id: string;
+        status: string;
         reviewedAt?: string | null;
         reviewedBy?: FinanceReviewer | null;
         course?: { titleAr?: string | null; titleEn?: string | null } | null;
@@ -125,7 +131,7 @@ type Filter = 'ALL' | 'PENDING' | 'APPROVED' | 'REJECTED' | 'RESERVED';
 export default function AdminFinancePage() {
     const { data: enrollments, loading, error, refetch } = useFetchData<Enrollment[]>('/enrollments/all');
     const [activeTab, setActiveTab] = useState<'enrollments' | 'reservations' | 'payments' | 'receipts' | 'refunds'>('enrollments');
-    const { data: payments, loading: paymentsLoading, error: paymentsError } = useFetchData<Payment[]>(activeTab === 'payments' ? '/payments' : null);
+    const { data: payments, loading: paymentsLoading, error: paymentsError, refetch: refetchPayments } = useFetchData<Payment[]>(activeTab === 'payments' ? '/payments' : null);
     const { data: paymentReceipts, loading: paymentReceiptsLoading, error: paymentReceiptsError, refetch: refetchPaymentReceipts } = useFetchData<PaymentReceipt[]>(activeTab === 'receipts' ? '/api/admin/finance/receipts' : null);
     const { data: refunds, loading: refundsLoading, error: refundsError, refetch: refetchRefunds } = useFetchData<RefundRequest[]>(activeTab === 'refunds' ? '/refunds' : null);
     const { t, pick, locale } = useI18n();
@@ -136,7 +142,16 @@ export default function AdminFinancePage() {
     const [receiptError, setReceiptError] = useState<string | null>(null);
     const [isRejecting, setIsRejecting] = useState(false);
     const [reason, setReason] = useState('');
+    const [reviewPassword, setReviewPassword] = useState('');
     const [processing, setProcessing] = useState(false);
+    const [selectedPayment, setSelectedPayment] = useState<Payment | null>(null);
+    const [paymentReviewStatus, setPaymentReviewStatus] = useState<'APPROVED' | 'REJECTED' | null>(null);
+    const [paymentReviewReason, setPaymentReviewReason] = useState('');
+    const [paymentReviewPassword, setPaymentReviewPassword] = useState('');
+    const [paymentReceiptUrl, setPaymentReceiptUrl] = useState<string | null>(null);
+    const [paymentReceiptName, setPaymentReceiptName] = useState('');
+    const [paymentReceiptLoading, setPaymentReceiptLoading] = useState(false);
+    const [paymentReceiptError, setPaymentReceiptError] = useState<string | null>(null);
     const [selectedRefund, setSelectedRefund] = useState<RefundRequest | null>(null);
     const [refundRejecting, setRefundRejecting] = useState(false);
     const [refundReason, setRefundReason] = useState('');
@@ -202,13 +217,22 @@ export default function AdminFinancePage() {
             toast.error(t('finance.provided_reason'));
             return;
         }
+        if (!reviewPassword.trim()) {
+            toast.error(t('finance.password_required'));
+            return;
+        }
         setProcessing(true);
         try {
-            await api.patch(`/enrollments/${id}/review`, { status, notes: status === 'REJECTED' ? reason : undefined });
+            await api.patch(`/enrollments/${id}/review`, {
+                status,
+                notes: status === 'REJECTED' ? reason : undefined,
+                currentPassword: reviewPassword,
+            });
             toast.success(status === 'APPROVED' ? t('finance.approved_msg') : t('finance.rejected_msg'));
             setSelected(null);
             setIsRejecting(false);
             setReason('');
+            setReviewPassword('');
             refetch();
         } catch (err) {
             toast.error(getErrorMessage(err) || (status === 'APPROVED' ? t('finance.approve_fail') : t('finance.reject_fail')));
@@ -220,6 +244,7 @@ export default function AdminFinancePage() {
         setSelected(e);
         setIsRejecting(reject);
         setReason('');
+        setReviewPassword('');
         setReceiptUrl(null);
         setReceiptError(null);
         if (e.receiptFileUrl) {
@@ -239,9 +264,71 @@ export default function AdminFinancePage() {
         setSelected(null);
         setIsRejecting(false);
         setReason('');
+        setReviewPassword('');
         if (receiptUrl) URL.revokeObjectURL(receiptUrl);
         setReceiptUrl(null);
         setReceiptError(null);
+    };
+
+    const openPaymentReview = async (payment: Payment, status: 'APPROVED' | 'REJECTED' | null) => {
+        setSelectedPayment(payment);
+        setPaymentReviewStatus(status);
+        setPaymentReviewReason('');
+        setPaymentReviewPassword('');
+        setPaymentReceiptUrl(null);
+        setPaymentReceiptName('');
+        setPaymentReceiptError(null);
+        if (payment.hasReceipt) {
+            setPaymentReceiptLoading(true);
+            try {
+                const { url, name } = await fetchProtectedFile(`/payments/${encodeURIComponent(payment.id)}/receipt`);
+                setPaymentReceiptUrl(url);
+                setPaymentReceiptName(name);
+            } catch (err) {
+                setPaymentReceiptError(getErrorMessage(err) || t('finance.receipt_load_failed'));
+            } finally {
+                setPaymentReceiptLoading(false);
+            }
+        }
+    };
+
+    const closePaymentReview = () => {
+        if (paymentReceiptUrl?.startsWith('blob:')) URL.revokeObjectURL(paymentReceiptUrl);
+        setSelectedPayment(null);
+        setPaymentReviewStatus(null);
+        setPaymentReviewReason('');
+        setPaymentReviewPassword('');
+        setPaymentReceiptUrl(null);
+        setPaymentReceiptName('');
+        setPaymentReceiptError(null);
+    };
+
+    const submitPaymentReview = async () => {
+        if (!selectedPayment?.enrollmentId || !paymentReviewStatus) return;
+        if (!paymentReviewPassword.trim()) {
+            toast.error(t('finance.password_required'));
+            return;
+        }
+        if (paymentReviewStatus === 'REJECTED' && !paymentReviewReason.trim()) {
+            toast.error(t('finance.provided_reason'));
+            return;
+        }
+        setProcessing(true);
+        try {
+            await api.patch(`/enrollments/${encodeURIComponent(selectedPayment.enrollmentId)}/review`, {
+                status: paymentReviewStatus,
+                notes: paymentReviewStatus === 'REJECTED' ? paymentReviewReason.trim() : undefined,
+                currentPassword: paymentReviewPassword,
+                paymentId: selectedPayment.id,
+            });
+            toast.success(paymentReviewStatus === 'APPROVED' ? t('finance.approved_msg') : t('finance.rejected_msg'));
+            closePaymentReview();
+            await Promise.all([refetchPayments(), refetch()]);
+        } catch (err) {
+            toast.error(getErrorMessage(err) || (paymentReviewStatus === 'APPROVED' ? t('finance.approve_fail') : t('finance.reject_fail')));
+        } finally {
+            setProcessing(false);
+        }
     };
 
     const openRefund = async (r: RefundRequest, reject = false) => {
@@ -527,7 +614,7 @@ export default function AdminFinancePage() {
                                     <td className="p-4 text-right whitespace-nowrap">
                                         {e.status === 'PENDING' ? (
                                             <>
-                                                <button onClick={() => handleVerify(e.id, 'APPROVED')} disabled={processing} className="inline-flex items-center gap-1.5 bg-emerald-50 dark:bg-emerald-500/10 hover:bg-emerald-100 dark:hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 ring-1 ring-emerald-200 dark:ring-emerald-500/20 px-3.5 py-2 rounded-lg text-sm font-bold transition disabled:opacity-40">
+                                                <button onClick={() => openReceipt(e)} disabled={processing} className="inline-flex items-center gap-1.5 bg-emerald-50 dark:bg-emerald-500/10 hover:bg-emerald-100 dark:hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 ring-1 ring-emerald-200 dark:ring-emerald-500/20 px-3.5 py-2 rounded-lg text-sm font-bold transition disabled:opacity-40">
                                                     <Check size={16} /> {t('finance.approve')}
                                                 </button>
                                                 <button onClick={() => openReceipt(e, true)} disabled={processing} className="inline-flex items-center gap-1.5 bg-red-50 dark:bg-red-500/10 hover:bg-red-100 dark:hover:bg-red-500/20 text-red-600 dark:text-red-400 ring-1 ring-red-200 dark:ring-red-500/20 px-3.5 py-2 rounded-lg text-sm font-bold transition disabled:opacity-40 ms-2">
@@ -616,6 +703,8 @@ export default function AdminFinancePage() {
                             <div className="p-6 border-t border-white/10 bg-brand-navy">
                                 <label className="block text-sm font-bold text-gray-300 mb-2">{t('finance.reason_label')}</label>
                                 <textarea className="w-full border border-white/10 rounded-xl p-4 bg-brand-navy-dark text-white placeholder:text-gray-500 focus:ring-2 focus:ring-red-400 outline-none transition" rows={3} placeholder={t('finance.reason_placeholder')} value={reason} onChange={e => setReason(e.target.value)} />
+                                <label className="mt-4 block text-sm font-bold text-gray-300">{t('finance.password_label')}</label>
+                                <input type="password" autoComplete="current-password" className="mt-2 w-full border border-white/10 rounded-xl p-3 bg-brand-navy-dark text-white focus:ring-2 focus:ring-brand-gold outline-none transition" value={reviewPassword} onChange={e => setReviewPassword(e.target.value)} />
                                 <div className="flex gap-4 mt-4">
                                     <button onClick={() => handleVerify(selected.id, 'REJECTED')} disabled={processing} className="flex-1 bg-gradient-to-r from-red-600 to-red-500 hover:from-red-700 hover:to-red-600 text-white font-bold py-3.5 rounded-xl disabled:opacity-50 transition shadow-md shadow-red-500/20">
                                         {processing ? t('common.processing') : t('finance.confirm_rejection')}
@@ -623,18 +712,80 @@ export default function AdminFinancePage() {
                                 </div>
                             </div>
                         ) : (
-                            <div className="p-6 border-t border-white/10 bg-brand-navy flex gap-4">
-                                <button onClick={() => handleVerify(selected.id, 'APPROVED')} disabled={processing} className="flex-1 bg-gradient-to-r from-brand-gold to-brand-gold-dark hover:opacity-90 text-black font-black py-4 rounded-xl shadow-md shadow-brand-gold/25 disabled:opacity-50 transition flex items-center justify-center gap-2">
-                                    <Check size={20} /> {t('finance.approve_activate')}
-                                </button>
-                                <button onClick={() => setIsRejecting(true)} disabled={processing} className="flex-1 bg-white/5 hover:bg-white/10 text-gray-300 font-bold py-4 rounded-xl disabled:opacity-50 transition flex items-center justify-center gap-2">
-                                    <X size={20} /> {t('finance.mark_invalid')}
-                                </button>
+                            <div className="p-6 border-t border-white/10 bg-brand-navy">
+                                <label className="block text-sm font-bold text-gray-300">{t('finance.password_label')}</label>
+                                <input type="password" autoComplete="current-password" className="mt-2 w-full border border-white/10 rounded-xl p-3 bg-brand-navy-dark text-white focus:ring-2 focus:ring-brand-gold outline-none transition" value={reviewPassword} onChange={e => setReviewPassword(e.target.value)} />
+                                <div className="mt-4 flex gap-4">
+                                    <button onClick={() => handleVerify(selected.id, 'APPROVED')} disabled={processing} className="flex-1 bg-gradient-to-r from-brand-gold to-brand-gold-dark hover:opacity-90 text-black font-black py-4 rounded-xl shadow-md shadow-brand-gold/25 disabled:opacity-50 transition flex items-center justify-center gap-2">
+                                        <Check size={20} /> {t('finance.approve_activate')}
+                                    </button>
+                                    <button onClick={() => setIsRejecting(true)} disabled={processing} className="flex-1 bg-white/5 hover:bg-white/10 text-gray-300 font-bold py-4 rounded-xl disabled:opacity-50 transition flex items-center justify-center gap-2">
+                                        <X size={20} /> {t('finance.mark_invalid')}
+                                    </button>
+                                </div>
                             </div>
                         )}
                     </div>
                 </div>
             )}</>)}
+
+            {selectedPayment && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
+                    <div className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-3xl border border-white/10 bg-brand-navy shadow-2xl">
+                        <div className="flex items-start justify-between gap-4 border-b border-white/10 p-6">
+                            <div>
+                                <h3 className="text-xl font-black text-white">
+                                    {paymentReviewStatus ? paymentReviewStatus === 'APPROVED' ? t('finance.approve_enrollment_title') : t('finance.reject_enrollment_title') : t('finance.view_receipt')}
+                                </h3>
+                                <p className="mt-2 text-sm text-gray-300">
+                                    <span className="font-bold text-white">{selectedPayment.student?.fullName || t('finance.unknown_student')}</span>
+                                    <span className="mx-2">·</span>
+                                    <span dir="ltr">{selectedPayment.student?.email}</span>
+                                </p>
+                                <p className="mt-1 text-sm text-gray-400">{pick(selectedPayment.enrollment?.course, 'title') || '—'}</p>
+                            </div>
+                            <button onClick={closePaymentReview} className="rounded-xl p-2 text-gray-400 transition hover:bg-white/10 hover:text-white" aria-label={t('common.close')}>
+                                <X size={20} />
+                            </button>
+                        </div>
+                        <div className="flex-1 overflow-y-auto bg-brand-navy-dark p-6">
+                            <div className="mb-4 flex flex-wrap gap-3 text-sm text-gray-300">
+                                <span><strong>{t('finance.col_amount')}:</strong> {formatPrice(selectedPayment.amount, { currency: selectedPayment.currency, locale })}</span>
+                                <span><strong>{t('admin.col_status')}:</strong> {t('statuses.' + selectedPayment.status.toLowerCase())}</span>
+                            </div>
+                            {paymentReceiptLoading ? (
+                                <div className="flex h-64 items-center justify-center text-gray-400">{t('finance.receipt_loading')}</div>
+                            ) : paymentReceiptUrl ? (
+                                paymentReceiptName.toLowerCase().endsWith('.pdf') ? (
+                                    <iframe src={paymentReceiptUrl} className="h-[55vh] w-full rounded-xl border border-white/10 bg-white" title="Payment receipt" />
+                                ) : (
+                                    <Image src={paymentReceiptUrl} alt="Payment receipt" width={1000} height={750} unoptimized className="mx-auto max-h-[55vh] w-auto rounded-xl border border-white/10 object-contain" />
+                                )
+                            ) : (
+                                <p className="py-16 text-center text-gray-400">{paymentReceiptError || t('finance.no_receipt')}</p>
+                            )}
+                        </div>
+                        {paymentReviewStatus && (
+                            <div className="space-y-4 border-t border-white/10 p-6">
+                                {paymentReviewStatus === 'REJECTED' && (
+                                    <>
+                                        {selectedPayment.status === 'PAID' && (
+                                            <p className="rounded-xl border border-amber-400/20 bg-amber-400/10 p-3 text-sm text-amber-200">{t('finance.no_refund_notice')}</p>
+                                        )}
+                                        <label className="block text-sm font-bold text-gray-300">{t('finance.reason_label')}</label>
+                                        <textarea rows={3} value={paymentReviewReason} onChange={event => setPaymentReviewReason(event.target.value)} className="w-full rounded-xl border border-white/10 bg-brand-navy-dark p-3 text-white outline-none focus:ring-2 focus:ring-red-400" />
+                                    </>
+                                )}
+                                <label className="block text-sm font-bold text-gray-300">{t('finance.password_label')}</label>
+                                <input type="password" autoComplete="current-password" value={paymentReviewPassword} onChange={event => setPaymentReviewPassword(event.target.value)} className="w-full rounded-xl border border-white/10 bg-brand-navy-dark p-3 text-white outline-none focus:ring-2 focus:ring-brand-gold" />
+                                <button onClick={submitPaymentReview} disabled={processing || paymentReceiptLoading} className={`w-full rounded-xl py-3.5 font-black transition disabled:opacity-50 ${paymentReviewStatus === 'REJECTED' ? 'bg-red-600 text-white hover:bg-red-700' : 'bg-brand-gold text-black hover:opacity-90'}`}>
+                                    {processing ? t('common.processing') : paymentReviewStatus === 'APPROVED' ? t('finance.approve_activate') : t('finance.confirm_rejection')}
+                                </button>
+                            </div>
+                        )}
+                    </div>
+                </div>
+            )}
 
             {activeTab === 'payments' && (
                 <>
@@ -659,9 +810,12 @@ export default function AdminFinancePage() {
                                 <tbody className="divide-y divide-gray-200 dark:divide-white/5">
                                     {(payments || []).map(p => (
                                         <tr key={p.id} className="animate-fade-in hover:bg-gray-100 dark:hover:bg-white/5">
-                                            <td className="p-4 font-bold text-brand-navy dark:text-gray-200">{p.user?.email || t('finance.unknown_student')}</td>
+                                            <td className="p-4">
+                                                <div className="font-bold text-brand-navy dark:text-gray-200">{p.student?.fullName || t('finance.unknown_student')}</div>
+                                                <div className="mt-1 text-xs text-gray-500 dark:text-gray-400" dir="ltr">{p.student?.email || t('finance.unknown_student')}</div>
+                                            </td>
                                             <td className="p-4 font-bold text-brand-navy dark:text-white">{pick(p.enrollment?.course, 'title') || '—'}</td>
-                                            <td className="p-4 font-black text-brand-gold-dark dark:text-brand-gold-light">{formatPrice(p.amount, { locale })}</td>
+                                            <td className="p-4 font-black text-brand-gold-dark dark:text-brand-gold-light">{formatPrice(p.amount, { currency: p.currency, locale })}</td>
                                             <td className="p-4">
                                                 <Badge tone={statusTone[p.status] || 'gray'} dot>{t('statuses.' + (p.status || '').toLowerCase())}</Badge>
                                             </td>
@@ -676,6 +830,33 @@ export default function AdminFinancePage() {
                                             </td>
                                             <td className="p-4 text-sm text-gray-500 dark:text-gray-400">{new Date(p.createdAt).toLocaleDateString()}</td>
                                             <td className="p-4">
+                                                <div className="flex flex-wrap items-center justify-start gap-2">
+                                                    {p.hasReceipt && (
+                                                        <button onClick={() => openPaymentReview(p, null)} className="inline-flex items-center gap-1.5 rounded-lg bg-gray-100 px-3 py-2 text-sm font-bold text-gray-700 transition hover:bg-gray-200 dark:bg-white/5 dark:text-gray-200 dark:hover:bg-white/10">
+                                                            <FileImage size={15} /> {t('finance.view_receipt')}
+                                                        </button>
+                                                    )}
+                                                    {p.provider === 'MANUAL' && p.enrollmentId && p.status === 'PENDING' && p.enrollment?.status === 'PENDING' && (
+                                                        <>
+                                                            <button onClick={() => openPaymentReview(p, 'APPROVED')} className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-50 px-3 py-2 text-sm font-bold text-emerald-700 transition hover:bg-emerald-100 dark:bg-emerald-500/10 dark:text-emerald-400">
+                                                                <Check size={15} /> {t('finance.approve')}
+                                                            </button>
+                                                            <button onClick={() => openPaymentReview(p, 'REJECTED')} className="inline-flex items-center gap-1.5 rounded-lg bg-red-50 px-3 py-2 text-sm font-bold text-red-700 transition hover:bg-red-100 dark:bg-red-500/10 dark:text-red-400">
+                                                                <X size={15} /> {t('finance.reject')}
+                                                            </button>
+                                                        </>
+                                                    )}
+                                                    {p.provider === 'MANUAL' && p.enrollmentId && p.status === 'PAID' && ['APPROVED', 'RESERVED'].includes(p.enrollment?.status || '') && (
+                                                        <button onClick={() => openPaymentReview(p, 'REJECTED')} className="inline-flex items-center gap-1.5 rounded-lg bg-red-50 px-3 py-2 text-sm font-bold text-red-700 transition hover:bg-red-100 dark:bg-red-500/10 dark:text-red-400">
+                                                            <X size={15} /> {t('finance.reject')}
+                                                        </button>
+                                                    )}
+                                                    {p.provider === 'MANUAL' && p.enrollmentId && p.status === 'REJECTED' && p.enrollment?.status === 'REJECTED' && (
+                                                        <button onClick={() => openPaymentReview(p, 'APPROVED')} className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-50 px-3 py-2 text-sm font-bold text-emerald-700 transition hover:bg-emerald-100 dark:bg-emerald-500/10 dark:text-emerald-400">
+                                                            <Check size={15} /> {t('finance.approve')}
+                                                        </button>
+                                                    )}
+                                                </div>
                                                 {p.enrollment?.reviewedAt ? (
                                                     <div className="space-y-1 text-xs">
                                                         <div className={`font-bold ${p.status === 'PAID' ? 'text-emerald-600 dark:text-emerald-400' : p.status === 'REJECTED' ? 'text-red-600 dark:text-red-400' : 'text-gray-500 dark:text-gray-400'}`}>

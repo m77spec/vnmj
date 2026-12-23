@@ -67,6 +67,83 @@ describe('refund processing', () => {
         ]);
     });
 
+    test('allows a paid enrollment before a batch opens even when its start date is not set', async () => {
+        const prisma = {
+            enrollment: {
+                findMany: async () => [{ id: 'enrollment-1', courseId: 'course-1', openingId: 'opening-1' }],
+            },
+            payment: {
+                findMany: async () => [{
+                    id: 'payment-1',
+                    openingId: 'opening-1',
+                    enrollmentId: 'enrollment-1',
+                    amount: 80,
+                    currency: 'SAR',
+                    opening: {
+                        id: 'opening-1',
+                        courseId: 'course-1',
+                        status: 'DRAFT',
+                        startDate: null,
+                        refundWindowDays: null,
+                        course: { id: 'course-1', titleEn: 'Course' },
+                    },
+                }],
+            },
+            refundRequest: { findMany: async () => [] },
+        };
+        const service = new RefundsService(
+            prisma as unknown as PrismaService,
+            noSideEffects.audit,
+            noSideEffects.notifications,
+            noSideEffects.chat,
+        );
+
+        const [item] = await service.getMyEligibility('student-1');
+
+        assert.equal(item.eligible, true);
+        assert.equal(item.deadline, null);
+        assert.equal(item.reason, null);
+    });
+
+    test('does not treat a started or ended batch without a start date as pre-start', async () => {
+        const makeService = (status: 'STARTED' | 'ENDED') => new RefundsService(
+            {
+                enrollment: {
+                    findMany: async () => [{ id: 'enrollment-1', courseId: 'course-1', openingId: 'opening-1' }],
+                },
+                payment: {
+                    findMany: async () => [{
+                        id: 'payment-1',
+                        openingId: 'opening-1',
+                        enrollmentId: 'enrollment-1',
+                        amount: 80,
+                        currency: 'SAR',
+                        opening: {
+                            id: 'opening-1',
+                            courseId: 'course-1',
+                            status,
+                            startDate: null,
+                            refundWindowDays: null,
+                            course: { id: 'course-1' },
+                        },
+                    }],
+                },
+                refundRequest: { findMany: async () => [] },
+            } as unknown as PrismaService,
+            noSideEffects.audit,
+            noSideEffects.notifications,
+            noSideEffects.chat,
+        );
+
+        const started = await makeService('STARTED').getMyEligibility('student-1');
+        const ended = await makeService('ENDED').getMyEligibility('student-1');
+
+        assert.equal(started[0].eligible, false);
+        assert.equal(started[0].reason, 'no_window');
+        assert.equal(ended[0].eligible, false);
+        assert.equal(ended[0].reason, 'no_window');
+    });
+
     test('allows requests during the opening grace period but not after it expires', async () => {
         const makeService = (startDate: Date) => new RefundsService(
             {
@@ -154,6 +231,69 @@ describe('refund processing', () => {
             ],
             enrollment: { studentId: 'student-1', status: EnrollmentStatus.APPROVED },
         });
+    });
+
+    test('creates a refund request before a batch opens even when its start date is unset', async () => {
+        const opening = {
+            id: 'opening-1',
+            instructorId: 'instructor-1',
+            courseId: 'course-1',
+            status: 'DRAFT',
+            startDate: null,
+            refundWindowDays: null,
+        };
+        const payment = {
+            id: 'payment-1',
+            studentId: 'student-1',
+            status: PaymentStatus.PAID,
+            amount: 25,
+            currency: 'SAR',
+            openingId: opening.id,
+            opening,
+            enrollment: {
+                id: 'enrollment-1',
+                studentId: 'student-1',
+                courseId: opening.courseId,
+                openingId: opening.id,
+                status: EnrollmentStatus.APPROVED,
+            },
+        };
+        let requestCreated = false;
+        const tx = {
+            payment: { findFirst: async () => ({ id: payment.id }) },
+            refundRequest: {
+                findUnique: async () => null,
+                create: async ({ data }: { data: Record<string, unknown> }) => {
+                    requestCreated = true;
+                    assert.equal(data.status, RefundStatus.PENDING);
+                    return { id: 'refund-1', ...data };
+                },
+            },
+        };
+        const prisma = {
+            payment: { findFirst: async () => payment },
+            $transaction: async (run: (transaction: typeof tx) => Promise<unknown>) => run(tx),
+            user: {
+                findUnique: async () => ({ email: 'student@example.test' }),
+                findMany: async () => [],
+            },
+        };
+        const service = new RefundsService(
+            prisma as unknown as PrismaService,
+            noSideEffects.audit,
+            noSideEffects.notifications,
+            noSideEffects.chat,
+        );
+
+        const request = await service.create('student-1', {
+            paymentId: payment.id,
+            method: 'BANK',
+            accountName: 'Student One',
+            accountNumber: '12345678',
+        });
+
+        assert.equal(requestCreated, true);
+        assert.equal(request.id, 'refund-1');
     });
 
     test('reuses a rejected request for the same payment instead of violating the unique payment link', async () => {

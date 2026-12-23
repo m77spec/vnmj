@@ -183,7 +183,15 @@ export class EnrollmentsController {
         @Request() req: any,
         @Ip() ip: string,
     ) {
-        return this.enrollmentsService.review(enrollmentId, dto.status, req.user.userId, ip, dto.notes);
+        return this.enrollmentsService.review(
+            enrollmentId,
+            dto.status,
+            req.user.userId,
+            ip,
+            dto.notes,
+            dto.currentPassword,
+            dto.paymentId,
+        );
     }
 
     @ApiOperation({ summary: 'Withdraw an enrollment (the owning student, or FINANCE/ADMIN/COURSE_MANAGER)' })

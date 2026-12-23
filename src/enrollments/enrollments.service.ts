@@ -10,6 +10,7 @@ import { claimSeat, releaseSeat, assertOpeningEligible, CapacityConflictExceptio
 import { Classroom, ClassroomBatch, ClassroomSessionRow, resolveClassroom } from '../common/classroom';
 import { PaymentReceiptsService } from '../receipts/payment-receipts.service';
 import { WhatsAppService } from '../whatsapp/whatsapp.service';
+import { verifyCurrentPassword } from '../common/verify-current-password';
 
 /**
  * One roster row shape, shared by the per-course and per-opening views. Both
@@ -675,9 +676,20 @@ export class EnrollmentsService {
         };
     }
 
-    async review(enrollmentId: string, status: EnrollmentStatus, reviewerId: string, ipAddress?: string, notes?: string) {
+    async review(
+        enrollmentId: string,
+        status: EnrollmentStatus,
+        reviewerId: string,
+        ipAddress?: string,
+        notes?: string,
+        currentPassword?: string,
+        paymentId?: string,
+    ) {
         if (status !== EnrollmentStatus.APPROVED && status !== EnrollmentStatus.REJECTED) {
             throw new BadRequestException('Review status must be APPROVED or REJECTED');
+        }
+        if (status === EnrollmentStatus.REJECTED && !notes?.trim()) {
+            throw new BadRequestException('A rejection reason is required');
         }
 
         const enrollment = await this.prisma.enrollment.findUnique({
@@ -695,34 +707,64 @@ export class EnrollmentsService {
             select: { email: true, role: true },
         });
         if (!reviewer) throw new NotFoundException('Reviewer not found');
+        await verifyCurrentPassword(this.prisma, reviewerId, currentPassword ?? '');
 
-        // Restrict transitions: only PENDING enrollments awaiting review can be
-        // decided, and only once. Already-decided / reserved / revoked records
-        // must not be re-reviewed into an inconsistent state.
-        if (enrollment.status !== EnrollmentStatus.PENDING) {
+        const isInitialReview = enrollment.status === EnrollmentStatus.PENDING;
+        const isReversingDecision = status === EnrollmentStatus.REJECTED
+            ? enrollment.status === EnrollmentStatus.APPROVED || enrollment.status === EnrollmentStatus.RESERVED
+            : enrollment.status === EnrollmentStatus.REJECTED;
+        if (!isInitialReview && !isReversingDecision) {
             throw new ConflictException(`Enrollment is in "${enrollment.status}" state and cannot be reviewed`);
         }
 
-        const pendingPayment = enrollment.payments.find(p => p.status === PaymentStatus.PENDING);
+        const eligiblePaymentStatuses: PaymentStatus[] = status === EnrollmentStatus.APPROVED
+            ? [PaymentStatus.PENDING, PaymentStatus.REJECTED]
+            : [PaymentStatus.PENDING, PaymentStatus.PAID];
+        const reviewPayment = enrollment.payments.find(p =>
+            (!paymentId || p.id === paymentId) && eligiblePaymentStatuses.includes(p.status),
+        );
+        if (paymentId && !reviewPayment) {
+            throw new ConflictException('This payment is no longer available for the requested decision');
+        }
+        if (paymentId && reviewPayment) {
+            const enrollmentMatchesPayment = reviewPayment.status === PaymentStatus.PENDING
+                ? enrollment.status === EnrollmentStatus.PENDING
+                : reviewPayment.status === PaymentStatus.PAID
+                    ? enrollment.status === EnrollmentStatus.APPROVED || enrollment.status === EnrollmentStatus.RESERVED
+                    : enrollment.status === EnrollmentStatus.REJECTED;
+            if (!enrollmentMatchesPayment) {
+                throw new ConflictException('This payment no longer matches the enrollment state');
+            }
+        }
+        if (reviewPayment && reviewPayment.provider !== 'MANUAL') {
+            throw new ConflictException('Only manual payments can be reviewed here');
+        }
+        if (!isInitialReview && !reviewPayment) {
+            throw new ConflictException('No eligible manual payment is available for this enrollment');
+        }
         const deposit = Number(enrollment.opening?.reservationDeposit ?? 0) || 0;
-        const coursePrice = Number(enrollment.opening?.price ?? pendingPayment?.amount ?? 0) || 0;
         const isDepositPayment = status === EnrollmentStatus.APPROVED
             && deposit > 0
             && !enrollment.reservationDepositPaid
-            && !!pendingPayment
-            && Math.abs(Number(pendingPayment.amount) - deposit) < 0.001;
+            && !!reviewPayment
+            && Math.abs(Number(reviewPayment.amount) - deposit) < 0.001;
+        const isRejectingDeposit = status === EnrollmentStatus.REJECTED
+            && deposit > 0
+            && !!reviewPayment
+            && Math.abs(Number(reviewPayment.amount) - deposit) < 0.001;
         const finalEnrollmentStatus = isDepositPayment ? EnrollmentStatus.RESERVED : status;
 
-        // The manual payment flow anchors on the pending Payment: approval marks
-        // it PAID, rejection marks it REJECTED — in the same transaction as the
-        // enrollment decision so the ledger can never drift from the enrollment.
+        // Keep a manual payment decision and its enrollment transition atomic,
+        // including later corrections of a previously approved/rejected record.
         const updated = await this.prisma.$transaction(async (tx) => {
             const result = await tx.enrollment.updateMany({
-                where: { id: enrollmentId, status: EnrollmentStatus.PENDING },
+                where: { id: enrollmentId, status: enrollment.status },
                 data: {
                     status: finalEnrollmentStatus,
-                    reservationDepositPaid: isDepositPayment ? true : enrollment.reservationDepositPaid,
-                    reservationDepositPaidAt: isDepositPayment ? new Date() : enrollment.reservationDepositPaidAt,
+                    reservationDepositPaid: isDepositPayment ? true : isRejectingDeposit ? false : enrollment.reservationDepositPaid,
+                    reservationDepositPaidAt: isDepositPayment
+                        ? new Date()
+                        : isRejectingDeposit ? null : enrollment.reservationDepositPaidAt,
                     financeOfficerNotes: notes?.trim() || null,
                     reviewedAt: new Date(),
                     reviewedById: reviewerId,
@@ -731,33 +773,40 @@ export class EnrollmentsService {
             if (result.count !== 1) {
                 throw new ConflictException('Enrollment has already been reviewed');
             }
-            if (pendingPayment) {
+            if (reviewPayment) {
                 await tx.payment.update({
-                    where: { id: pendingPayment.id },
+                    where: { id: reviewPayment.id },
                     data: status === EnrollmentStatus.APPROVED
                         ? { status: PaymentStatus.PAID, paidAt: new Date(), reviewedAt: new Date() }
-                        : { status: PaymentStatus.REJECTED, reviewedAt: new Date() },
+                        : { status: PaymentStatus.REJECTED, paidAt: null, reviewedAt: new Date() },
                 });
                 // Approving the money is what actually consumes the coupon. This
                 // is the single authoritative redemption point for manual
                 // payments: it enforces the cap and one-use-per-course atomically
                 // and rolls the whole review back if the coupon is exhausted.
-                if (status === EnrollmentStatus.APPROVED && (pendingPayment.couponId || pendingPayment.couponCode)) {
-                    const originalPrice = Number(enrollment.opening?.price ?? pendingPayment.amount) || Number(pendingPayment.amount);
+                const redemption = await tx.couponRedemption.findUnique({ where: { paymentId: reviewPayment.id } });
+                if (status === EnrollmentStatus.APPROVED && !redemption && (reviewPayment.couponId || reviewPayment.couponCode)) {
+                    const originalPrice = Number(enrollment.opening?.price ?? reviewPayment.amount) || Number(reviewPayment.amount);
                     await this.finance.redeemCoupon(tx, {
-                        couponId: pendingPayment.couponId,
-                        couponCode: pendingPayment.couponCode,
+                        couponId: reviewPayment.couponId,
+                        couponCode: reviewPayment.couponCode,
                         studentId: enrollment.studentId,
                         courseId: enrollment.courseId,
-                        paymentId: pendingPayment.id,
-                        amountOff: Math.max(0, originalPrice - Number(pendingPayment.amount)),
+                        paymentId: reviewPayment.id,
+                        amountOff: Math.max(0, originalPrice - Number(reviewPayment.amount)),
                     });
                 }
             }
             // A rejected enrollment must give its seat back so the opening can
             // fill it with the next applicant (atomic counter).
-            if (status === EnrollmentStatus.REJECTED && enrollment.openingId) {
+            if (status === EnrollmentStatus.REJECTED && enrollment.openingId
+                && (enrollment.status === EnrollmentStatus.PENDING
+                    || enrollment.status === EnrollmentStatus.RESERVED
+                    || enrollment.status === EnrollmentStatus.APPROVED)) {
                 await releaseSeat(tx, enrollment.openingId);
+            }
+            if (status === EnrollmentStatus.APPROVED && enrollment.status === EnrollmentStatus.REJECTED && enrollment.openingId) {
+                await claimSeat(tx, enrollment.openingId);
             }
             return tx.enrollment.findUniqueOrThrow({ where: { id: enrollmentId } });
         });
@@ -779,16 +828,16 @@ export class EnrollmentsService {
                 status: finalEnrollmentStatus,
                 notes: notes || '',
                 reviewedAt: updated.reviewedAt?.toISOString() || '',
-                paymentId: pendingPayment?.id || '',
+                paymentId: reviewPayment?.id || '',
             },
         });
 
-        if (status === EnrollmentStatus.APPROVED && pendingPayment) {
+        if (status === EnrollmentStatus.APPROVED && reviewPayment) {
             try {
-                await this.receipts.issueForPayment(pendingPayment.id);
+                await this.receipts.issueForPayment(reviewPayment.id);
             } catch (receiptError) {
                 console.error(
-                    `[Enrollment Review] Could not issue receipt for paid payment ${pendingPayment.id}:`,
+                    `[Enrollment Review] Could not issue receipt for paid payment ${reviewPayment.id}:`,
                     (receiptError as Error).message,
                 );
             }
@@ -810,17 +859,19 @@ export class EnrollmentsService {
                 ? `تم اعتماد المبلغ المقدم لحجزك في دورة: ${courseTitle}. يمكنك الآن إتمام المبلغ المتبقي.`
                 : status === EnrollmentStatus.APPROVED
                     ? `تمت الموافقة على تسجيلك في دورة: ${courseTitle}`
-                    : `عذراً، تم رفض طلب التسجيل في دورة: ${courseTitle}`,
+                    : `عذراً، تم رفض طلب التسجيل في دورة: ${courseTitle}. السبب: ${notes?.trim()}`,
             bodyEn: isDepositPayment
                 ? `The reservation deposit for "${courseTitle}" was approved. You can now pay the remaining balance.`
                 : status === EnrollmentStatus.APPROVED
                     ? `Your enrollment in "${courseTitle}" was approved.`
-                    : `Sorry, your enrollment in "${courseTitle}" was rejected.`,
+                    : `Sorry, your enrollment in "${courseTitle}" was rejected. Reason: ${notes?.trim()}`,
             data: { courseId: enrollment.courseId, enrollmentId, reservationDepositPaid: isDepositPayment },
-            email: status === EnrollmentStatus.APPROVED
+            email: status === EnrollmentStatus.APPROVED || status === EnrollmentStatus.REJECTED
                 ? { to: enrollment.student.email }
                 : undefined,
-        }).catch(() => {});
+        }).catch((error) => {
+            console.error(`[Enrollment Review] Notification delivery failed for enrollment ${enrollmentId}:`, (error as Error).message);
+        });
 
         // Auto-sync batch chat room membership on approval or rejection.
         // Gated on `openingId`, which is NULL for enrollments created before the

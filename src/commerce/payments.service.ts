@@ -11,6 +11,7 @@ import { Prisma } from '@prisma/client';
 import Stripe from 'stripe';
 import { getFrontendUrl } from '../common/frontend-url';
 import { PaymentReceiptsService } from '../receipts/payment-receipts.service';
+import { resolvePrivateUpload } from '../common/private-uploads';
 
 @Injectable()
 export class PaymentsService {
@@ -281,12 +282,25 @@ export class PaymentsService {
   }
 
   async listAll() {
-    return this.prisma.payment.findMany({
-      include: {
-        student: { select: { id: true, email: true } },
+    const payments = await this.prisma.payment.findMany({
+      select: {
+        id: true,
+        amount: true,
+        currency: true,
+        status: true,
+        provider: true,
+        method: true,
+        createdAt: true,
+        paidAt: true,
+        reviewedAt: true,
+        enrollmentId: true,
+        receiptFileUrl: true,
+        student: { select: { id: true, email: true, metadata: true } },
         opening: { select: { id: true, nameAr: true, nameEn: true, course: { select: { id: true, titleAr: true, titleEn: true } } } },
         enrollment: {
           select: {
+            id: true,
+            status: true,
             reviewedAt: true,
             reviewedBy: { select: { id: true, email: true, role: true } },
             course: { select: { id: true, titleAr: true, titleEn: true } },
@@ -295,6 +309,29 @@ export class PaymentsService {
       },
       orderBy: { createdAt: 'desc' },
     });
+    return payments.map(({ student, receiptFileUrl, ...payment }) => {
+      const metadata = student.metadata;
+      const name = metadata && typeof metadata === 'object' && !Array.isArray(metadata)
+        ? [metadata.fullName, metadata.nameAr, metadata.nameEn]
+          .find((value): value is string => typeof value === 'string' && value.trim().length > 0)
+        : undefined;
+      const fullName = name?.trim().slice(0, 120) ?? '';
+      return {
+        ...payment,
+        hasReceipt: Boolean(receiptFileUrl),
+        student: { id: student.id, email: student.email, fullName },
+      };
+    });
+  }
+
+  async getReceiptPath(paymentId: string) {
+    const payment = await this.prisma.payment.findUnique({
+      where: { id: paymentId },
+      select: { receiptFileUrl: true },
+    });
+    if (!payment) throw new NotFoundException('Payment not found');
+    if (!payment.receiptFileUrl) throw new NotFoundException('No receipt on file');
+    return resolvePrivateUpload(payment.receiptFileUrl, ['receipts']);
   }
 
   async cancel(paymentId: string, actorId: string, role: Role) {

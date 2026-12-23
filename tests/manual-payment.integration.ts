@@ -20,6 +20,7 @@
  * Run:  INTEGRATION_TEST=1 npx ts-node tests/manual-payment.integration.ts
  */
 import { PrismaClient, Prisma, Role, CourseOpeningStatus, PaymentStatus, EnrollmentStatus } from '@prisma/client';
+import * as bcrypt from 'bcryptjs';
 import { EnrollmentsService } from '../src/enrollments/enrollments.service';
 import { PaymentsService } from '../src/commerce/payments.service';
 
@@ -63,8 +64,10 @@ async function main() {
         const payments = new PaymentsService(scopedPrisma, notifications as any, email as any, { logAction: async (action: string, ip?: string, userId?: string) => { await tx.auditLog.create({ data: { action, ipAddress: ip, userId } }); } } as any, { getOrCreateRoomForOpening: async () => ({ id: 'room' }), syncRoomMembers: async () => undefined } as any, finance);
 
         const suffix = `${Date.now()}-${Math.round(Math.random() * 1e9)}`;
+        const reviewerPassword = 'integration-review-password';
+        const reviewerPasswordHash = await bcrypt.hash(reviewerPassword, 4);
         const instructor = await tx.user.create({
-          data: { email: `pay-instr-${suffix}@example.com`, passwordHash: 'x', role: Role.INSTRUCTOR, language: 'en' },
+          data: { email: `pay-instr-${suffix}@example.com`, passwordHash: reviewerPasswordHash, role: Role.INSTRUCTOR, language: 'en' },
         });
         const student = await tx.user.create({
           data: { email: `pay-stud-${suffix}@example.com`, passwordHash: 'x', role: Role.STUDENT, language: 'en' },
@@ -103,7 +106,7 @@ async function main() {
         assert(payRe.receiptFileUrl === '/uploads/private/receipts/r2.png', 're-upload should refresh the receipt on the SAME payment');
 
         // === 3a. Rejected receipt can be submitted again with a fresh payment ===
-        await enrollments.review(enr1.id, EnrollmentStatus.REJECTED, instructor.id, undefined, 'Please upload a clearer receipt');
+        await enrollments.review(enr1.id, EnrollmentStatus.REJECTED, instructor.id, undefined, 'Please upload a clearer receipt', reviewerPassword);
         const rejectedPayment = await tx.payment.findFirstOrThrow({
           where: { enrollmentId: enr1.id },
           orderBy: { createdAt: 'desc' },
@@ -126,7 +129,7 @@ async function main() {
         assert(openingAfterRetry.seatsTaken === 1, 'resubmission should reclaim one enrollment seat');
 
         // === 3b. Review APPROVED => Enrollment APPROVED + Payment PAID in one tx ===
-        const apr = await enrollments.review(enr1.id, EnrollmentStatus.APPROVED, instructor.id, undefined, 'looks good');
+        const apr = await enrollments.review(enr1.id, EnrollmentStatus.APPROVED, instructor.id, undefined, 'looks good', reviewerPassword);
         assert(apr.status === EnrollmentStatus.APPROVED, 'enrollment should be APPROVED');
         const payApr = await tx.payment.findFirstOrThrow({
           where: { enrollmentId: enr1.id },
@@ -139,7 +142,7 @@ async function main() {
         // === 3b. Guard: cannot re-review a decided enrollment ===
         let guarded = false;
         try {
-          await enrollments.review(enr1.id, EnrollmentStatus.REJECTED, instructor.id);
+          await enrollments.review(enr1.id, EnrollmentStatus.REJECTED, instructor.id, undefined, 'duplicate review', reviewerPassword);
         } catch (e: any) {
           guarded = e?.constructor?.name === 'ConflictException';
         }

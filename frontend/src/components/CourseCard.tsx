@@ -154,7 +154,9 @@ export default function CourseCard({
         : 0;
 
     const count = (key: string, n: number) => t(key).replace('{n}', formatNumber(n, locale));
-    const hasSecondCta = !hasEnrollment && (isOpen ? !!onEnroll : announced ? !!onReserve : closed && !!onNotify);
+    const canRetryRejectedPayment = enrollmentStatus === 'REJECTED' && isOpen && !!onEnroll;
+    const hasSecondCta = canRetryRejectedPayment
+        || (!hasEnrollment && (isOpen ? !!onEnroll : announced ? !!onReserve : closed && !!onNotify));
 
     return (
         <article
@@ -372,7 +374,7 @@ export default function CourseCard({
                     {hasEnrollment && (
                         <div
                             role="status"
-                            className={`flex items-center justify-center gap-2 rounded-xl border py-3.5 text-center text-sm font-black ${
+                            className={`flex items-center justify-center gap-2 rounded-xl border py-3.5 text-center text-sm font-black ${canRetryRejectedPayment ? 'col-span-full' : ''} ${
                                 enrollmentStatus === 'APPROVED' || enrollmentStatus === 'RESERVED'
                                     ? 'border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
                                     : enrollmentStatus === 'REJECTED' || enrollmentStatus === 'REVOKED'
@@ -385,6 +387,19 @@ export default function CourseCard({
                                 : <Clock size={16} />}
                             {enrollmentMessage}
                         </div>
+                    )}
+                    {canRetryRejectedPayment && onEnroll && (
+                        <button
+                            type="button"
+                            onClick={() => onEnroll(course)}
+                            className={`flex items-center justify-center gap-2 rounded-xl py-3.5 text-sm font-bold shadow-md transition-all cursor-pointer ${
+                                isDark
+                                    ? 'bg-brand-gold text-ink-on-gold shadow-brand-gold/25 hover:bg-brand-gold-light'
+                                    : 'bg-brand-gold text-ink-on-gold shadow-brand-navy/20 hover:bg-brand-gold-light'
+                            }`}
+                        >
+                            <BookOpen size={16} /> {t('explore.upload_new_receipt')}
+                        </button>
                     )}
                     {!hasEnrollment && isOpen && onEnroll && (
                         <button

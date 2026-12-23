@@ -67,6 +67,7 @@ const EXPECTED_PERMISSIONS: Record<string, [string, string, string][]> = {
     ],
     'src/commerce/commerce.controller.ts': [
         ['GET', 'payments', 'PAYMENTS_READ'],
+        ['GET', 'payments/:id/receipt', 'PAYMENTS_READ'],
         ['POST', 'currencies', 'PAYMENTS_SETTINGS'],
         ['PATCH', 'currencies/:code', 'PAYMENTS_SETTINGS'],
         ['DELETE', 'currencies/:code', 'PAYMENTS_SETTINGS'],
@@ -271,7 +272,7 @@ function classLevelRoles(src: string, consts: Map<string, string[]>): string[] |
 
 test('Phase 4 fixture is wired and fully annotated', () => {
     const total = Object.values(EXPECTED_PERMISSIONS).reduce((sum, rows) => sum + rows.length, 0);
-    assert.equal(total, 108, 'the mixed-surface fixture drifted from the 108 annotated platform routes');
+    assert.equal(total, 109, 'the mixed-surface fixture drifted from the 109 annotated platform routes');
 
     for (const rel of MIXED_CONTROLLERS) {
         const src = readFileSync(join(ROOT, rel), 'utf8');

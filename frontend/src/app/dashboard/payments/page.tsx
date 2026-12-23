@@ -44,6 +44,7 @@ interface Enrollment {
     };
     opening?: {
         id: string;
+        status?: string | null;
         nameAr?: string | null;
         nameEn?: string | null;
         price: string;
@@ -97,8 +98,11 @@ export default function PaymentsPage() {
     const closeModal = () => { setPayable(null); setOpeningId(''); setReceiptFile(null); setGatewayId(null); setCouponCode(''); setCoupon(null); };
 
     const openPayModal = (enrollment: Enrollment) => {
-        const defaultOpeningId = enrollment.opening?.id || enrollment.course && (courses || [])
-            .find(c => c.id === enrollment.course.id)?.openings?.find(o => o.status === 'OPEN')?.id || '';
+        const availableCourseOpenings = (courses || [])
+            .find(c => c.id === enrollment.course.id)?.openings
+            ?.filter((opening) => opening.status === 'OPEN') || [];
+        const defaultOpeningId = availableCourseOpenings[0]?.id
+            || (enrollment.opening?.status === 'OPEN' ? enrollment.opening.id : '');
         setPayable({ enrollment, defaultOpeningId });
         setOpeningId(defaultOpeningId);
         setReceiptFile(null);
@@ -177,12 +181,13 @@ export default function PaymentsPage() {
     };
 
     const availableOpenings = payable
-        ? ((courses || []).find(c => c.id === payable.enrollment.course.id)?.openings || []).filter(o => o.status === 'OPEN' || o.status === 'ANNOUNCEMENT')
+        ? ((courses || []).find(c => c.id === payable.enrollment.course.id)?.openings || []).filter(o => o.status === 'OPEN')
         : [];
 
     const selectedOpening = payable
         ? availableOpenings.find(o => o.id === openingId) || (payable.enrollment.opening?.id === openingId ? payable.enrollment.opening : null)
         : null;
+    const hasExistingOpenOpening = payable?.enrollment.opening?.status === 'OPEN';
     const basePrice = selectedOpening ? Number(selectedOpening.price) : null;
 
     const applyCoupon = async () => {
@@ -318,9 +323,11 @@ export default function PaymentsPage() {
                                                 onClick={() => openPayModal(enrollment)}
                                                 className="bg-gradient-to-r from-brand-gold to-brand-gold-dark text-black text-sm font-bold px-4 py-2.5 rounded-xl hover:from-brand-gold-light hover:to-brand-gold transition"
                                             >
-                                                {enrollment.status === 'RESERVED' || enrollment.status === 'REJECTED'
-                                                    ? t('payments.pay_now')
-                                                    : t('payments.upload_receipt')}
+                                                {enrollment.status === 'REJECTED'
+                                                            ? t('explore.upload_new_receipt')
+                                                            : enrollment.status === 'RESERVED'
+                                                                ? t('payments.pay_now')
+                                                            : t('payments.upload_receipt')}
                                             </button>
                                         )}
                                         {enrollment.status === 'APPROVED' && (
@@ -413,7 +420,7 @@ export default function PaymentsPage() {
 
                         <EnrollSteps step={gatewayId ? 2 : 1} dark />
 
-                        {(payable.enrollment.opening?.id || availableOpenings.length > 0) ? (
+                        {(hasExistingOpenOpening || availableOpenings.length > 0) ? (
                             <div className="mb-5">
                                 <label className="block text-sm font-bold text-gray-300 uppercase tracking-wider mb-2">
                                     {t('payments.select_opening')}
@@ -423,12 +430,12 @@ export default function PaymentsPage() {
                                     onChange={(e) => { setOpeningId(e.target.value); setCoupon(null); }}
                                     className="w-full border border-white/10 rounded-xl px-4 py-3 bg-brand-navy-dark font-semibold text-white focus:outline-none focus:ring-2 focus:ring-brand-gold"
                                 >
-                                    {payable.enrollment.opening?.id && (
+                                    {hasExistingOpenOpening && payable.enrollment.opening?.id && (
                                         <option value={payable.enrollment.opening.id}>
                                             {pick(payable.enrollment.opening, 'name') || payable.enrollment.opening.id}
                                         </option>
                                     )}
-                                    {availableOpenings.filter(o => o.id !== payable.enrollment.opening?.id).map(o => (
+                                    {availableOpenings.filter(o => !hasExistingOpenOpening || o.id !== payable.enrollment.opening?.id).map(o => (
                                         <option key={o.id} value={o.id}>{pick(o, 'name') || o.id}</option>
                                     ))}
                                 </select>
