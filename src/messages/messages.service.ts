@@ -22,7 +22,55 @@ export class MessagesService {
         const enrollment = await this.prisma.enrollment.findUnique({
             where: { studentId_courseId: { studentId, courseId } },
         });
-        return !!enrollment;
+        return enrollment?.status === EnrollmentStatus.APPROVED;
+    }
+
+    private async keepApprovedCourseMessages<T extends {
+        courseId: string | null;
+        openingId: string | null;
+        senderId: string;
+        recipientId: string;
+    }>(user: { userId: string; role: Role }, messages: T[]): Promise<T[]> {
+        const scopedMessages = messages.filter((message) => message.courseId || message.openingId);
+        if (scopedMessages.length === 0 || user.role === Role.ADMIN || user.role === Role.COURSE_MANAGER) {
+            return messages;
+        }
+
+        if (user.role === Role.STUDENT) {
+            const enrollments = await this.prisma.enrollment.findMany({
+                where: { studentId: user.userId, status: EnrollmentStatus.APPROVED },
+                select: { courseId: true, openingId: true },
+            });
+            return messages.filter((message) =>
+                !message.courseId && !message.openingId
+                || enrollments.some((enrollment) =>
+                    (!message.courseId || enrollment.courseId === message.courseId)
+                    && (!message.openingId || enrollment.openingId === message.openingId),
+                ),
+            );
+        }
+
+        if (user.role === Role.INSTRUCTOR) {
+            const openings = await this.prisma.courseOpening.findMany({
+                where: { instructorId: user.userId, archivedAt: null },
+                select: { id: true },
+            });
+            const openingIds = openings.map((opening) => opening.id);
+            if (openingIds.length === 0) return messages.filter((message) => !message.courseId && !message.openingId);
+            const enrollments = await this.prisma.enrollment.findMany({
+                where: { openingId: { in: openingIds }, status: EnrollmentStatus.APPROVED },
+                select: { openingId: true, studentId: true },
+            });
+            const approvedStudents = new Set(enrollments.map(({ openingId, studentId }) => `${openingId}:${studentId}`));
+            return messages.filter((message) => {
+                if (!message.courseId && !message.openingId) return true;
+                if (!message.openingId) return false;
+                const otherId = message.senderId === user.userId ? message.recipientId : message.senderId;
+                return approvedStudents.has(`${message.openingId}:${otherId}`);
+            });
+        }
+
+        return messages;
     }
 
     private inboxNames(user: { role: Role; metadata?: unknown }): { nameAr: string | null; nameEn: string | null } {
@@ -48,12 +96,12 @@ export class MessagesService {
         return admins.map((admin) => admin.id);
     }
 
-    private async hasAcceptedEnrollment(userId: string, openingId: string) {
+    private async hasApprovedEnrollment(userId: string, openingId: string) {
         return this.prisma.enrollment.findFirst({
             where: {
                 studentId: userId,
                 openingId,
-                status: { in: [EnrollmentStatus.APPROVED, EnrollmentStatus.RESERVED] },
+                status: EnrollmentStatus.APPROVED,
             },
             select: { id: true },
         });
@@ -96,8 +144,8 @@ export class MessagesService {
                     });
                     if (!opening) throw new ForbiddenException('Opening does not belong to this course');
                     const [senderEnrollment, recipientEnrollment, approvedRequest] = await Promise.all([
-                        this.hasAcceptedEnrollment(user.userId, openingId),
-                        this.hasAcceptedEnrollment(recipient.id, openingId),
+                        this.hasApprovedEnrollment(user.userId, openingId),
+                        this.hasApprovedEnrollment(recipient.id, openingId),
                         this.hasApprovedPeerRequest(openingId, user.userId, recipient.id),
                     ]);
                     if (!senderEnrollment || !recipientEnrollment) {
@@ -106,7 +154,7 @@ export class MessagesService {
                     if (!approvedRequest) throw new ForbiddenException('Student messaging requires an approved request');
                 } else {
                     const enrollment = openingId
-                        ? await this.hasAcceptedEnrollment(user.userId, openingId)
+                        ? await this.hasApprovedEnrollment(user.userId, openingId)
                         : await this.isEnrolled(user.userId, courseId);
                     if (!enrollment) throw new ForbiddenException('You are not enrolled in this course');
                     if (openingId) {
@@ -130,7 +178,7 @@ export class MessagesService {
                     where: { id: openingId, courseId, instructorId: user.userId, archivedAt: null },
                     select: { id: true },
                 });
-                if (!opening || !(await this.hasAcceptedEnrollment(recipient.id, openingId))) {
+                if (!opening || !(await this.hasApprovedEnrollment(recipient.id, openingId))) {
                     throw new ForbiddenException('Student is not enrolled in your opening');
                 }
             }
@@ -186,9 +234,10 @@ export class MessagesService {
             },
             orderBy: { createdAt: 'asc' },
         });
+        const currentMessages = await this.keepApprovedCourseMessages(user, messages);
         const sharedMessages = user.role === Role.ADMIN
-            ? messages.filter((message) => message.sender.role !== Role.ADMIN || message.recipient.role !== Role.ADMIN)
-            : messages;
+            ? currentMessages.filter((message) => message.sender.role !== Role.ADMIN || message.recipient.role !== Role.ADMIN)
+            : currentMessages;
         const hasDirectAdminMessages = user.role !== Role.ADMIN && sharedMessages.some((message) =>
             !message.courseId && !message.openingId
             && (message.sender.role === Role.ADMIN || message.recipient.role === Role.ADMIN),
@@ -312,13 +361,45 @@ export class MessagesService {
     }
 
     async getUnreadCount(user: { userId: string; role: Role }) {
-        const adminIds = user.role === Role.ADMIN ? await this.getActiveAdminIds() : [];
-        const count = await this.prisma.message.count({
-            where: {
-                recipientId: user.role === Role.ADMIN ? { in: adminIds } : user.userId,
-                readAt: null,
-            },
-        });
+        const where: Prisma.MessageWhereInput = {
+            recipientId: user.role === Role.ADMIN
+                ? { in: await this.getActiveAdminIds() }
+                : user.userId,
+            readAt: null,
+        };
+        if (user.role === Role.STUDENT) {
+            const enrollments = await this.prisma.enrollment.findMany({
+                where: { studentId: user.userId, status: EnrollmentStatus.APPROVED },
+                select: { courseId: true, openingId: true },
+            });
+            where.OR = [
+                { courseId: null, openingId: null },
+                ...enrollments.map(({ courseId, openingId }) => ({
+                    courseId,
+                    openingId,
+                })),
+            ];
+        } else if (user.role === Role.INSTRUCTOR) {
+            const openings = await this.prisma.courseOpening.findMany({
+                where: { instructorId: user.userId, archivedAt: null },
+                select: { id: true },
+            });
+            const openingIds = openings.map(({ id }) => id);
+            const enrollments = openingIds.length
+                ? await this.prisma.enrollment.findMany({
+                    where: { openingId: { in: openingIds }, status: EnrollmentStatus.APPROVED },
+                    select: { openingId: true, studentId: true },
+                })
+                : [];
+            where.OR = [
+                { courseId: null, openingId: null },
+                ...enrollments.map(({ openingId, studentId }) => ({
+                    openingId,
+                    senderId: studentId,
+                })),
+            ];
+        }
+        const count = await this.prisma.message.count({ where });
         return { count };
     }
 
@@ -333,11 +414,11 @@ export class MessagesService {
 
     async getContacts(user: { userId: string; role: Role }) {
         const admins = user.role === Role.ADMIN ? [] : await this.getSupportAdmins();
-        const accepted = [EnrollmentStatus.APPROVED, EnrollmentStatus.RESERVED];
+        const approved = EnrollmentStatus.APPROVED;
 
         if (user.role === Role.STUDENT) {
             const enrollments = await this.prisma.enrollment.findMany({
-                where: { studentId: user.userId, status: { in: accepted } },
+                where: { studentId: user.userId, status: approved },
                 include: {
                     course: {
                         select: {
@@ -377,7 +458,7 @@ export class MessagesService {
                     where: {
                         openingId: { in: openingIds },
                         studentId: { not: user.userId },
-                        status: { in: accepted },
+                        status: approved,
                     },
                     include: {
                         student: { select: { id: true, role: true, metadata: true } },
@@ -432,7 +513,7 @@ export class MessagesService {
                     id: true,
                     course: { select: { id: true, titleAr: true, titleEn: true } },
                     enrollments: {
-                        where: { status: { in: accepted } },
+                        where: { status: approved },
                         select: { student: { select: { id: true, role: true, metadata: true } } },
                     },
                 },
@@ -467,8 +548,8 @@ export class MessagesService {
         });
         if (!opening) throw new NotFoundException('Opening not found');
         const [requesterEnrollment, recipientEnrollment, recipient] = await Promise.all([
-            this.hasAcceptedEnrollment(user.userId, openingId),
-            this.hasAcceptedEnrollment(recipientId, openingId),
+            this.hasApprovedEnrollment(user.userId, openingId),
+            this.hasApprovedEnrollment(recipientId, openingId),
             this.prisma.user.findUnique({ where: { id: recipientId }, select: { id: true, role: true } }),
         ]);
         if (!requesterEnrollment || !recipientEnrollment || recipient?.role !== Role.STUDENT) {
@@ -515,7 +596,7 @@ export class MessagesService {
                         id: true,
                         course: { select: { id: true, titleAr: true, titleEn: true } },
                         enrollments: {
-                            where: { status: { in: [EnrollmentStatus.APPROVED, EnrollmentStatus.RESERVED] } },
+                            where: { status: EnrollmentStatus.APPROVED },
                             select: { studentId: true },
                         },
                     },
@@ -545,8 +626,8 @@ export class MessagesService {
         if (!request || request.recipientId !== user.userId) throw new NotFoundException('Message request not found');
         if (request.status !== StudentMessageRequestStatus.PENDING) throw new BadRequestException('Message request has already been answered');
         const [recipientEnrollment, requesterEnrollment] = await Promise.all([
-            this.hasAcceptedEnrollment(request.recipientId, request.openingId),
-            this.hasAcceptedEnrollment(request.requesterId, request.openingId),
+            this.hasApprovedEnrollment(request.recipientId, request.openingId),
+            this.hasApprovedEnrollment(request.requesterId, request.openingId),
         ]);
         if (!recipientEnrollment || !requesterEnrollment) {
             throw new ForbiddenException('Both students must remain enrolled in the same opening');

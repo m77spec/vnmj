@@ -54,7 +54,7 @@ export class ChatService {
 
   /**
    * Get all group chat rooms the user has access to.
-     * - Students: rooms for openings they are enrolled+approved/reserved in
+     * - Students: rooms for openings they are approved in
      * - Instructors: rooms for openings they teach
      * - Admins/CM: all rooms
      */
@@ -63,16 +63,14 @@ export class ChatService {
 
     if (role === Role.STUDENT) {
       const enrollments = await this.prisma.enrollment.findMany({
-        where: { studentId: userId, status: { in: ['APPROVED', 'RESERVED'] } },
+        where: { studentId: userId, status: 'APPROVED' },
         select: { openingId: true, courseId: true },
       });
       candidateOpeningIds = enrollments.map(e => e.openingId).filter((id): id is string => !!id);
 
       // A legacy enrollment row has `openingId = NULL`: the column was added
-      // after those rows existed and no backfill was run. Such a student passes
-      // `viewerAccess.chatEnabled` (their status is APPROVED) so the chat tab
-      // renders, but they contribute no opening to the allow-list above, so the
-      // room list came back empty and the panel read as "the chat is broken".
+      // after those rows existed and no backfill was run. Resolve it only when
+      // the course has one batch; otherwise the correct batch is ambiguous.
       const orphans = enrollments.filter(e => !e.openingId).map(e => e.courseId);
       if (orphans.length) {
         const resolved = await this.resolveUnambiguousBatchIds(orphans);
@@ -224,7 +222,7 @@ export class ChatService {
     async sendMessage(roomId: string, userId: string, content: string, attachmentUrl?: string, attachmentType?: string) {
         const room = await this.prisma.chatRoom.findUnique({
             where: { id: roomId },
-            include: { members: { select: { userId: true } } },
+            include: { members: { select: { userId: true, role: true } } },
         });
         if (!room) throw new NotFoundException('Chat room not found');
 
@@ -243,7 +241,31 @@ export class ChatService {
         });
 
         // Notify every other member (except sender) via in-app notification
-        const otherMembers = (room.members ?? []).filter((m: any) => m.userId !== userId);
+        const opening = await this.prisma.courseOpening.findUnique({
+            where: { id: room.openingId },
+            select: { courseId: true },
+        });
+        const approvedStudents = opening
+            ? await this.prisma.enrollment.findMany({
+                where: { openingId: room.openingId, status: 'APPROVED' },
+                select: { studentId: true },
+            })
+            : [];
+        const approvedStudentIds = new Set(approvedStudents.map((enrollment) => enrollment.studentId));
+        if (opening) {
+            const legacyStudents = await this.prisma.enrollment.findMany({
+                where: { courseId: opening.courseId, openingId: null, status: 'APPROVED' },
+                select: { studentId: true },
+            });
+            const [resolved] = await this.resolveUnambiguousBatchIds([opening.courseId]);
+            if (resolved === room.openingId) {
+                for (const enrollment of legacyStudents) approvedStudentIds.add(enrollment.studentId);
+            }
+        }
+
+        const otherMembers = (room.members ?? []).filter((member: any) =>
+            member.userId !== userId && (member.role !== Role.STUDENT || approvedStudentIds.has(member.userId)),
+        );
         if (otherMembers.length > 0) {
             const titleAr = 'رسالة جديدة في الدفعة';
             const titleEn = 'New batch message';
@@ -283,10 +305,29 @@ export class ChatService {
         const room = await this.prisma.chatRoom.findUnique({ where: { id: roomId } });
         if (!room) return false;
 
+        const opening = await this.prisma.courseOpening.findUnique({ where: { id: room.openingId } });
+        const user = await this.prisma.user.findUnique({ where: { id: userId } });
+
+        if (user?.role === Role.STUDENT) {
+            if (!opening) return false;
+            const enrollment = await this.prisma.enrollment.findFirst({
+                where: { openingId: room.openingId, studentId: userId, status: 'APPROVED' },
+            });
+            if (enrollment) return true;
+
+            const [ownEnrollment] = await this.prisma.enrollment.findMany({
+                where: { studentId: userId, courseId: opening.courseId, openingId: null, status: 'APPROVED' },
+                select: { id: true },
+                take: 1,
+            });
+            if (!ownEnrollment) return false;
+            const [resolved] = await this.resolveUnambiguousBatchIds([opening.courseId]);
+            return resolved === room.openingId;
+        }
+
         const isMember = await this.prisma.chatRoomMember.findUnique({ where: { roomId_userId: { roomId, userId } } });
         if (isMember) return true;
 
-        const opening = await this.prisma.courseOpening.findUnique({ where: { id: room.openingId } });
         if (opening && opening.instructorId === userId) return true;
 
         // The course's own instructor is not necessarily the batch's instructor
@@ -302,38 +343,12 @@ export class ChatService {
             if (owner) return true;
         }
 
-        const user = await this.prisma.user.findUnique({ where: { id: userId } });
         if (user && this.isOversight(user.role)) return true;
-
-        if (opening && user?.role === Role.STUDENT) {
-            // Scoped to THIS batch, not to the course. Rooms are one per
-            // opening and both `getRooms` and `syncRoomMembers` key off
-            // `openingId`; matching on `courseId` here handed an approved
-            // student in batch A read and post access to every other batch of
-            // the same course, given only a room id. A student has one
-            // enrollment row per course, so their batch is their `openingId`.
-            const enrollment = await this.prisma.enrollment.findFirst({
-                where: { openingId: room.openingId, studentId: userId, status: { in: ['APPROVED', 'RESERVED'] } },
-            });
-            if (enrollment) return true;
-
-            // ...or their batch was never recorded, and this course has only
-            // one batch, so this room is the one they were admitted to.
-            const [ownEnrollment] = await this.prisma.enrollment.findMany({
-                where: { studentId: userId, courseId: opening.courseId, openingId: null, status: { in: ['APPROVED', 'RESERVED'] } },
-                select: { id: true },
-                take: 1,
-            });
-            if (ownEnrollment) {
-                const [resolved] = await this.resolveUnambiguousBatchIds([opening.courseId]);
-                if (resolved === room.openingId) return true;
-            }
-        }
 
         return false;
     }
 
-    /** Sync room membership: add approved/reserved students + instructor + admins */
+    /** Sync room membership: add approved students + instructor + admins */
     async syncRoomMembers(roomId: string) {
         const room = await this.prisma.chatRoom.findUnique({ where: { id: roomId } });
         if (!room) throw new NotFoundException('Chat room not found');
@@ -344,7 +359,7 @@ export class ChatService {
         await this.prisma.chatRoomMember.deleteMany({ where: { roomId } });
 
         const students = await this.prisma.enrollment.findMany({
-            where: { openingId: room.openingId, status: { in: ['APPROVED', 'RESERVED'] } },
+            where: { openingId: room.openingId, status: 'APPROVED' },
             include: { student: { select: { id: true, role: true } } },
         });
         const studentMembers = students.map(e => ({
@@ -359,7 +374,7 @@ export class ChatService {
         // mentions, no notifications. Give them rows too, under the same
         // single-batch rule the access check uses.
         const unbatched = await this.prisma.enrollment.findMany({
-            where: { courseId: opening.courseId, openingId: null, status: { in: ['APPROVED', 'RESERVED'] } },
+            where: { courseId: opening.courseId, openingId: null, status: 'APPROVED' },
             select: { studentId: true },
         });
         const [resolved] = await this.resolveUnambiguousBatchIds([opening.courseId]);
@@ -452,7 +467,7 @@ export class ChatService {
         if (role === Role.STUDENT) {
             resolvedStudentId = userId;
             const enrollments = await this.prisma.enrollment.findMany({
-                where: { courseId, studentId: userId, status: { in: ['APPROVED', 'RESERVED'] } },
+                where: { courseId, studentId: userId, status: 'APPROVED' },
                 include: { opening: { select: { id: true, instructorId: true } } },
                 orderBy: { createdAt: 'asc' },
             });
@@ -481,7 +496,7 @@ export class ChatService {
             }
             instructorId = userId;
             const enrollment = await this.prisma.enrollment.findFirst({
-                where: { courseId, studentId, status: { in: ['APPROVED', 'RESERVED'] } },
+                where: { courseId, studentId, status: 'APPROVED' },
             });
             if (!enrollment) {
                 throw new ForbiddenException('Student is not enrolled in this course');
@@ -514,11 +529,12 @@ export class ChatService {
             where.instructorId = userId;
         }
 
-        return this.prisma.directChat.findMany({
+        const chats = await this.prisma.directChat.findMany({
             where,
             include: this.directChatInclude,
             orderBy: { updatedAt: 'desc' },
         });
+        return this.isOversight(role) ? chats : this.onlyApprovedDirectChats(chats);
     }
 
     /**
@@ -539,8 +555,11 @@ export class ChatService {
             orderBy: { updatedAt: 'desc' },
         });
 
+        const visibleChats = isStaff
+            ? chats
+            : await this.onlyApprovedDirectChats(chats);
         const result: any[] = [];
-        for (const chat of chats as any[]) {
+        for (const chat of visibleChats as any[]) {
             const myLastRead = role === Role.INSTRUCTOR ? chat.instructorLastReadAt : chat.studentLastReadAt;
             const unreadCount = myLastRead
                 ? await this.prisma.directMessage.count({
@@ -572,7 +591,7 @@ export class ChatService {
     async getDirectThread(chatId: string, userId: string, role: Role) {
         const chat = await this.prisma.directChat.findUnique({ where: { id: chatId } });
         if (!chat) throw new NotFoundException('Direct chat not found');
-        if (!this.isOversight(role) && chat.studentId !== userId && chat.instructorId !== userId) {
+        if (!(await this.userHasDirectAccess(chatId, userId, role))) {
             throw new ForbiddenException('You do not have access to this conversation');
         }
 
@@ -605,7 +624,7 @@ export class ChatService {
     async sendDirectMessage(chatId: string, userId: string, role: Role, content?: string, attachmentUrl?: string, attachmentType?: string) {
         const chat = await this.prisma.directChat.findUnique({ where: { id: chatId } });
         if (!chat) throw new NotFoundException('Direct chat not found');
-        if (!this.isOversight(role) && chat.studentId !== userId && chat.instructorId !== userId) {
+        if (!(await this.userHasDirectAccess(chatId, userId, role))) {
             throw new ForbiddenException('You do not have access to this conversation');
         }
 
@@ -651,10 +670,31 @@ export class ChatService {
     async userHasDirectAccess(chatId: string, userId: string, role: Role): Promise<boolean> {
         const chat = await this.prisma.directChat.findUnique({
             where: { id: chatId },
-            select: { id: true, studentId: true, instructorId: true },
+            select: { id: true, courseId: true, studentId: true, instructorId: true },
         });
         if (!chat) return false;
         if (this.isOversight(role)) return true;
-        return chat.studentId === userId || chat.instructorId === userId;
+        const isParticipant = role === Role.STUDENT
+            ? chat.studentId === userId
+            : role === Role.INSTRUCTOR && chat.instructorId === userId;
+        if (!isParticipant) return false;
+        return !!(await this.prisma.enrollment.findFirst({
+            where: { studentId: chat.studentId, courseId: chat.courseId, status: 'APPROVED' },
+            select: { id: true },
+        }));
+    }
+
+    private async onlyApprovedDirectChats<T extends { courseId: string; studentId: string }>(chats: T[]): Promise<T[]> {
+        if (chats.length === 0) return [];
+        const enrollments = await this.prisma.enrollment.findMany({
+            where: {
+                studentId: { in: [...new Set(chats.map((chat) => chat.studentId))] },
+                courseId: { in: [...new Set(chats.map((chat) => chat.courseId))] },
+                status: 'APPROVED',
+            },
+            select: { studentId: true, courseId: true },
+        });
+        const approved = new Set(enrollments.map((enrollment) => `${enrollment.studentId}:${enrollment.courseId}`));
+        return chats.filter((chat) => approved.has(`${chat.studentId}:${chat.courseId}`));
     }
 }

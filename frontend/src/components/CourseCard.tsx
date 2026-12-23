@@ -375,14 +375,16 @@ export default function CourseCard({
                         <div
                             role="status"
                             className={`flex items-center justify-center gap-2 rounded-xl border py-3.5 text-center text-sm font-black ${canRetryRejectedPayment ? 'col-span-full' : ''} ${
-                                enrollmentStatus === 'APPROVED' || enrollmentStatus === 'RESERVED'
+                                enrollmentStatus === 'APPROVED'
                                     ? 'border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                                    : enrollmentStatus === 'RESERVED'
+                                        ? 'border-sky-500/25 bg-sky-500/10 text-sky-700 dark:text-sky-300'
                                     : enrollmentStatus === 'REJECTED' || enrollmentStatus === 'REVOKED'
                                         ? 'border-red-500/25 bg-red-500/10 text-red-700 dark:text-red-300'
                                         : 'border-amber-500/25 bg-amber-500/10 text-amber-700 dark:text-amber-300'
                             }`}
                         >
-                            {enrollmentStatus === 'APPROVED' || enrollmentStatus === 'RESERVED'
+                            {enrollmentStatus === 'APPROVED'
                                 ? <CheckCircle2 size={16} />
                                 : <Clock size={16} />}
                             {enrollmentMessage}

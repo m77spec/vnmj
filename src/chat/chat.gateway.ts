@@ -6,6 +6,7 @@ import { ChatService } from './chat.service';
 import { UserCacheService } from '../common/user-cache.service';
 import { InMemoryRateLimiter } from '../common/in-memory-rate-limiter';
 import { getFrontendUrl } from '../common/frontend-url';
+import { Role } from '@prisma/client';
 
 @WebSocketGateway({ cors: { origin: getFrontendUrl() } })
 export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect, OnModuleDestroy {
@@ -209,6 +210,14 @@ server!: Server;
                         // A demotion takes effect on the open socket too, so
                         // direct-chat access is re-evaluated with the new role.
                         (client as any).userRole = user.role;
+                        for (const room of client.rooms) {
+                            if (room === client.id) continue;
+                            const isDirect = room.startsWith('direct:');
+                            const allowed = isDirect
+                                ? await this.chatService.userHasDirectAccess(room.slice('direct:'.length), user.id, user.role as Role)
+                                : await this.chatService.userHasRoomAccess(room, user.id);
+                            if (!allowed) await client.leave(room);
+                        }
                     }
                 }),
             );
@@ -255,12 +264,27 @@ server!: Server;
     }
 
     // Helper: emit a message to a room (called from service or controller)
-    emitMessage(roomId: string, payload: any) {
-        this.server.to(roomId).emit('chat:message', payload);
+    async emitMessage(roomId: string, payload: any) {
+        const sockets = this.server?.sockets?.sockets;
+        if (!sockets) return;
+        await Promise.all([...sockets.values()].map(async (client) => {
+            if (!client.rooms.has(roomId)) return;
+            const identity = await this.liveIdentity(client);
+            if (!identity || !(await this.chatService.userHasRoomAccess(roomId, identity.id))) return;
+            client.emit('chat:message', payload);
+        }));
     }
 
     // Helper: emit a direct message to a direct chat channel (called from controller)
-    emitDirectMessage(chatId: string, payload: any) {
-        this.server.to(`direct:${chatId}`).emit('direct:message', payload);
+    async emitDirectMessage(chatId: string, payload: any) {
+        const room = `direct:${chatId}`;
+        const sockets = this.server?.sockets?.sockets;
+        if (!sockets) return;
+        await Promise.all([...sockets.values()].map(async (client) => {
+            if (!client.rooms.has(room)) return;
+            const identity = await this.liveIdentity(client);
+            if (!identity || !(await this.chatService.userHasDirectAccess(chatId, identity.id, identity.role as any))) return;
+            client.emit('direct:message', payload);
+        }));
     }
 }

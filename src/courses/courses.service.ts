@@ -619,9 +619,7 @@ export class CoursesService {
       }),
     ]);
     const teachesCourse = !!owns || !!teaches;
-        // APPROVED and RESERVED both hold a seat and both grant chat access;
-        // PENDING does not, which is what "accepted" means here.
-        const approved = enrollment?.status === 'APPROVED' || enrollment?.status === 'RESERVED';
+        const approved = enrollment?.status === 'APPROVED';
 
         return {
             enrolled: !!enrollment,
@@ -634,10 +632,8 @@ export class CoursesService {
     }
 
     // GET /courses/:id is public, so paid lesson media must not travel with it.
-    // Entitlement mirrors the LMS rule in lessons.service.courseProgress (any
-    // enrollment row grants access) so an enrolled student never loses the video
-    // they legitimately paid for, while an anonymous visitor sees the syllabus
-    // with the assets stripped.
+    // Only an approved enrollment unlocks paid assets; a RESERVED enrollment
+    // holds a seat but is not yet a course-content entitlement.
     private async canViewPaidContent(
         course: { id: string; instructorId: string },
         viewer?: CourseViewer,

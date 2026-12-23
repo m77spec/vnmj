@@ -48,6 +48,9 @@ function makeHarness(handlers: {
                 // `syncRoomMembers` includes the student to read their role, so
                 // every row the double returns has to carry one.
                 let rows = handlers.enrollments ?? [];
+                const status = args?.where?.status;
+                if (typeof status === 'string') rows = rows.filter((e) => !e.status || e.status === status);
+                if (status?.in) rows = rows.filter((e) => !e.status || status.in.includes(e.status));
                 // Honour the legacy-row lookup (`openingId: null`) the way Prisma
                 // would, so the single-batch fallback cannot be faked by a row
                 // that does carry a batch.
@@ -59,7 +62,10 @@ function makeHarness(handlers: {
             },
             findFirst: async (args: any) => {
                 calls.push({ model: 'enrollment', op: 'findFirst', args });
-                return (handlers.enrollments ?? [])[0] ?? null;
+                const where = args?.where ?? {};
+                return (handlers.enrollments ?? []).find((enrollment) =>
+                    (!where.status || !enrollment.status || enrollment.status === where.status),
+                ) ?? null;
             },
         },
         courseOpening: {
@@ -248,9 +254,27 @@ describe('batch chat: the room list is an allow-list, even when empty', () => {
         );
     });
 
+    test('a reserved student gets no cohort room even when a stale member row exists', async () => {
+        const { service, calls } = makeHarness({
+            enrollments: [{ studentId: 'student-1', courseId: 'c1', openingId: 'o1', status: 'RESERVED' }],
+            openings: [{ id: 'o1', instructorId: 'teach-1', courseId: 'c1' }],
+            rooms: [{ id: 'r1', openingId: 'o1', members: [], messages: [] }],
+            roomMembers: [{ roomId: 'r1', userId: 'student-1' }],
+            users: [{ id: 'student-1', role: Role.STUDENT }],
+        });
+
+        assert.equal(await service.userHasRoomAccess('r1', 'student-1'), false);
+        assert.equal(
+            calls.some((call) => call.model === 'chatRoomMember' && call.op === 'findUnique'),
+            false,
+            'student authorization must check current approval, not trust stale materialized membership',
+        );
+        assert.deepEqual(await service.getRooms('student-1', Role.STUDENT), []);
+    });
+
     test('a student only receives rooms for the batches they are in', async () => {
         const { service } = makeHarness({
-            enrollments: [{ openingId: 'o1', courseId: 'c1' }],
+            enrollments: [{ openingId: 'o1', courseId: 'c1', status: 'APPROVED' }],
             openings: [{ id: 'o1', instructorId: 'teach-1', courseId: 'c1' }],
             rooms: [
                 { id: 'r1', openingId: 'o1', nameEn: 'Mine', members: [], messages: [], opening: { id: 'o1', course: { id: 'c1', titleEn: 'C' } } },
@@ -436,6 +460,18 @@ describe('direct chat: a legacy enrollment with no batch is not locked out', () 
         const { service } = makeHarness({
             course: { id: 'c1', instructorId: 'teach-1' },
             enrollments: [],
+        });
+
+        await assert.rejects(
+            () => service.getOrCreateDirectChat('c1', 'student-1', Role.STUDENT),
+            /not enrolled/i,
+        );
+    });
+
+    test('a reserved student cannot create a direct chat with the instructor', async () => {
+        const { service } = makeHarness({
+            course: { id: 'c1', instructorId: 'teach-1' },
+            enrollments: [{ studentId: 'student-1', courseId: 'c1', status: 'RESERVED' }],
         });
 
         await assert.rejects(

@@ -4,7 +4,11 @@ import { ForbiddenException } from '@nestjs/common';
 import { EnrollmentStatus, Role, StudentMessageRequestStatus } from '@prisma/client';
 import { MessagesService } from '../src/messages/messages.service';
 
-function makeService(options: { approvedRequest?: boolean; recipientEnrolled?: boolean } = {}) {
+function makeService(options: {
+    approvedRequest?: boolean;
+    recipientEnrolled?: boolean;
+    senderStatus?: EnrollmentStatus;
+} = {}) {
     let createdMessage: any;
     const prisma: any = {
         user: {
@@ -19,7 +23,11 @@ function makeService(options: { approvedRequest?: boolean; recipientEnrolled?: b
         enrollment: {
             findFirst: async ({ where }: any) => {
                 if (where.studentId === 'student-2' && options.recipientEnrolled === false) return null;
-                return { id: `enrollment-${where.studentId}`, status: EnrollmentStatus.APPROVED };
+                const status = where.studentId === 'student-1'
+                    ? options.senderStatus ?? EnrollmentStatus.APPROVED
+                    : EnrollmentStatus.APPROVED;
+                if (where.status && where.status !== status) return null;
+                return { id: `enrollment-${where.studentId}`, status };
             },
         },
         studentMessageRequest: {
@@ -78,6 +86,17 @@ describe('student peer messaging', () => {
 
     test('an approved request does not override a student leaving the opening', async () => {
         const { service } = makeService({ approvedRequest: true, recipientEnrolled: false });
+        await assert.rejects(
+            () => service.send(sender, message),
+            (error: unknown) => error instanceof ForbiddenException,
+        );
+    });
+
+    test('a reserved student cannot message a classmate even with an approved peer request', async () => {
+        const { service } = makeService({
+            approvedRequest: true,
+            senderStatus: EnrollmentStatus.RESERVED,
+        });
         await assert.rejects(
             () => service.send(sender, message),
             (error: unknown) => error instanceof ForbiddenException,
@@ -147,6 +166,66 @@ describe('student peer messaging', () => {
         assert.equal(contacts.students[0].requestStatus, StudentMessageRequestStatus.PENDING);
         assert.equal(contacts.students[0].requestDirection, 'OUTGOING');
         assert.equal('email' in contacts.students[0], false);
+    });
+
+    test('contacts exclude classmates with reserved seats', async () => {
+        const prisma: any = {
+            user: { findMany: async () => [] },
+            enrollment: {
+                findMany: async ({ where }: any) => {
+                    if (where.studentId === 'student-1') {
+                        assert.equal(where.status, EnrollmentStatus.APPROVED);
+                        return [{
+                            studentId: 'student-1',
+                            status: EnrollmentStatus.APPROVED,
+                            courseId: 'course-1',
+                            openingId: 'opening-1',
+                            course: { id: 'course-1', titleAr: 'دورة', titleEn: 'Course' },
+                            opening: { id: 'opening-1', instructor: null },
+                        }];
+                    }
+                    assert.equal(where.status, EnrollmentStatus.APPROVED);
+                    return []; // the peer is RESERVED, not approved
+                },
+            },
+            studentMessageRequest: { findMany: async () => [] },
+        };
+        const service = new MessagesService(prisma, {} as any);
+
+        const contacts = await service.getContacts(sender);
+
+        assert.deepEqual(contacts.students, []);
+    });
+
+    test('instructors no longer see old course conversations with reserved students', async () => {
+        const prisma: any = {
+            message: {
+                findMany: async () => [{
+                    id: 'old-message',
+                    senderId: 'reserved-student',
+                    recipientId: 'instructor-1',
+                    courseId: 'course-1',
+                    openingId: 'opening-1',
+                    sender: { id: 'reserved-student', role: Role.STUDENT, metadata: {} },
+                    recipient: { id: 'instructor-1', role: Role.INSTRUCTOR, metadata: {} },
+                    course: { id: 'course-1', titleAr: 'دورة', titleEn: 'Course' },
+                    opening: { id: 'opening-1' },
+                    content: 'encrypted:Old message',
+                    createdAt: new Date('2026-01-01T00:00:00Z'),
+                    readAt: null,
+                }],
+            },
+            courseOpening: { findMany: async () => [{ id: 'opening-1' }] },
+            enrollment: { findMany: async () => [] },
+        };
+        const service = new MessagesService(
+            prisma,
+            { tryDecrypt: (value: string) => value.replace('encrypted:', '') } as any,
+        );
+
+        const conversations = await service.getConversations({ userId: 'instructor-1', role: Role.INSTRUCTOR });
+
+        assert.deepEqual(conversations, []);
     });
 
     test('students can create and the recipient can approve an opening-scoped request', async () => {

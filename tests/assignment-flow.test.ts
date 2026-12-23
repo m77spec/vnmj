@@ -224,8 +224,10 @@ describe('assignment: only approved enrollments may submit work', () => {
                 tasks: [{ id: 'task-1', openingId: 'opn-1', titleAr: 'م', titleEn: 't', maxScore: 10 }],
             });
 
-            const visibleTasks = await service.listTasks('opn-1', 'stu-1', Role.STUDENT);
-            assert.equal(visibleTasks.length, 1, 'non-approved students may still view assigned work');
+            await assert.rejects(
+                () => service.listTasks('opn-1', 'stu-1', Role.STUDENT),
+                /not enrolled/i,
+            );
             await assert.rejects(() => service.assertStudentCanSubmit('task-1', 'stu-1'), /not enrolled/i);
             await assert.rejects(() => service.submitTask('task-1', 'stu-1', { content: 'not approved' }), /not enrolled/i);
             assert.equal(writes.length, 0);

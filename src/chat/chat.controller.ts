@@ -48,7 +48,7 @@ export class ChatController {
         @Body() body: { content?: string; attachmentUrl?: string; attachmentType?: string },
     ) {
         const message = await this.chatService.sendMessage(roomId, req.user.userId, body?.content ?? '', body?.attachmentUrl, body?.attachmentType);
-        this.chatGateway.emitMessage(roomId, message);
+        await this.chatGateway.emitMessage(roomId, message);
         return message;
     }
 
@@ -95,7 +95,7 @@ export class ChatController {
         const message = await this.chatService.sendDirectMessage(
             chatId, req.user.userId, req.user.role, body?.content, body?.attachmentUrl, body?.attachmentType,
         );
-        this.chatGateway.emitDirectMessage(chatId, message);
+        await this.chatGateway.emitDirectMessage(chatId, message);
         return message;
     }
 

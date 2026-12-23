@@ -9,7 +9,7 @@ export class AnalyticsService {
 
     private async assertEnrolled(userId: string, courseId: string) {
         const enrollment = await this.prisma.enrollment.findFirst({
-            where: { studentId: userId, courseId, status: { in: ['APPROVED', 'RESERVED'] } },
+            where: { studentId: userId, courseId, status: 'APPROVED' },
             select: { id: true },
         });
         if (!enrollment) {
@@ -28,6 +28,7 @@ export class AnalyticsService {
     async heartbeat(sessionId: string, userId: string) {
         const session = await this.prisma.learningSession.findFirst({ where: { id: sessionId, userId } });
         if (!session) throw new NotFoundException('Session not found');
+        await this.assertEnrolled(userId, session.courseId);
         const now = new Date();
         const elapsed = Math.floor((now.getTime() - session.lastHeartbeat.getTime()) / 1000);
         const updated = await this.prisma.learningSession.updateMany({

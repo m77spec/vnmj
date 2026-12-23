@@ -28,7 +28,7 @@ export default function TasksPage() {
         (enrollments || [])
             .filter((enrollment) =>
                 enrollment.opening?.id
-                && ['APPROVED', 'PENDING', 'RESERVED'].includes(enrollment.status),
+                && enrollment.status === 'APPROVED',
             )
             .map((enrollment) => [enrollment.opening!.id, enrollment] as const),
     ).values());

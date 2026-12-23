@@ -61,8 +61,8 @@ export class TasksService {
     }
 
     /**
-     * The student's enrollment for an opening. Viewing work preserves access
-     * for pending and reserved students; only submission paths require approval.
+     * The student's enrollment for an opening. Reserved and pending students
+     * hold a seat or await review, but do not have access to course work.
      *
      * `Enrollment.openingId` is nullable and rows that predate the column were
      * never backfilled, so an approved student could be matched by nothing
@@ -71,10 +71,8 @@ export class TasksService {
      * several, attaching the student to the wrong one would expose another
      * cohort's work, so that case stays unresolved for a human to fix.
      */
-    private async getEnrollmentId(studentId: string, openingId: string, approvedOnly = false) {
-        const status: EnrollmentStatus | Prisma.EnumEnrollmentStatusFilter = approvedOnly
-            ? EnrollmentStatus.APPROVED
-            : { in: [EnrollmentStatus.APPROVED, EnrollmentStatus.PENDING, EnrollmentStatus.RESERVED] };
+    private async getEnrollmentId(studentId: string, openingId: string) {
+        const status: EnrollmentStatus = EnrollmentStatus.APPROVED;
         const enrollment = await this.prisma.enrollment.findFirst({
             where: { studentId, openingId, status },
             orderBy: { createdAt: 'desc' },
@@ -109,7 +107,7 @@ export class TasksService {
      */
     async getStudentOpeningId(studentId: string, courseId: string): Promise<string | null> {
         const enrollment = await this.prisma.enrollment.findFirst({
-            where: { studentId, courseId, status: { in: ['APPROVED', 'PENDING', 'RESERVED'] } },
+            where: { studentId, courseId, status: EnrollmentStatus.APPROVED },
             orderBy: { createdAt: 'desc' },
             select: { openingId: true },
         });
@@ -355,7 +353,7 @@ export class TasksService {
     /** Throws unless this student is enrolled in the task's opening. */
     async assertStudentCanSubmit(taskId: string, studentId: string) {
         const task = await this.getTaskOrThrow(taskId);
-        const enrollmentId = await this.getEnrollmentId(studentId, task.openingId, true);
+        const enrollmentId = await this.getEnrollmentId(studentId, task.openingId);
         if (!enrollmentId) throw new ForbiddenException('You are not enrolled in this opening');
         const existing = await this.prisma.taskSubmission.findUnique({
             where: { taskId_enrollmentId: { taskId, enrollmentId } },
@@ -375,7 +373,7 @@ export class TasksService {
         attachmentSize?: number;
     }) {
         const task = await this.getTaskOrThrow(taskId);
-        const enrollmentId = await this.getEnrollmentId(studentId, task.openingId, true);
+        const enrollmentId = await this.getEnrollmentId(studentId, task.openingId);
         if (!enrollmentId) throw new ForbiddenException('You are not enrolled in this opening');
         const existing = await this.prisma.taskSubmission.findUnique({
             where: { taskId_enrollmentId: { taskId, enrollmentId } },

@@ -188,7 +188,7 @@ export default function CourseDetailsPage({ initialCourse }: { initialCourse?: C
     let mode: 'guest' | 'student' | 'instructor' = 'guest';
     if (access?.teaches) {
         mode = 'instructor';
-    } else if (access?.enrolled) {
+    } else if (access?.approved) {
         mode = 'student';
     } else if (isInstructor) {
         // Older payloads (and any course the flag has not been computed for
@@ -270,10 +270,8 @@ export default function CourseDetailsPage({ initialCourse }: { initialCourse?: C
                     {item('overview', <BookOpen size={18} />, t('courseDetail.tab_overview'))}
                     {mode === 'student' && item('tasks', <ClipboardList size={18} />, t('courseDetail.tab_tasks'))}
                     {mode === 'student' && item('grades', <GraduationCap size={18} />, t('courseDetail.tab_grades'))}
-                    {/* Chat follows the API's own answer rather than `mode`:
-                        a student who is approved but whose batch is closed still
-                        has a cohort room to read, and a pending applicant has
-                        none. `mode` alone hid the tab in the first case. */}
+                    {/* Chat follows the API's current approval decision; reserved
+                        seats and pending applications do not grant cohort access. */}
                     {chatAvailable && item('chat', <MessagesSquare size={18} />, t('courseDetail.tab_chat'))}
                     {mode === 'instructor' && item('tasks', <Settings2 size={18} />, t('courseDetail.tab_tasks'))}
                     {mode === 'instructor' && item('roster', <Settings2 size={18} />, t('courseDetail.tab_roster'))}
@@ -724,14 +722,16 @@ export default function CourseDetailsPage({ initialCourse }: { initialCourse?: C
                                     <div
                                         role="status"
                                         className={`inline-flex items-center gap-2 rounded-2xl border px-6 py-3.5 font-black ${
-                                            access.enrollmentStatus === 'APPROVED' || access.enrollmentStatus === 'RESERVED'
+                                            access.enrollmentStatus === 'APPROVED'
                                                 ? 'border-emerald-400/30 bg-emerald-500/10 text-emerald-100'
+                                                : access.enrollmentStatus === 'RESERVED'
+                                                    ? 'border-sky-400/30 bg-sky-500/10 text-sky-100'
                                                 : access.enrollmentStatus === 'REJECTED' || access.enrollmentStatus === 'REVOKED'
                                                     ? 'border-red-400/30 bg-red-500/10 text-red-100'
                                                     : 'border-amber-300/30 bg-amber-500/10 text-amber-100'
                                         }`}
                                     >
-                                        {access.enrollmentStatus === 'APPROVED' || access.enrollmentStatus === 'RESERVED'
+                                        {access.enrollmentStatus === 'APPROVED'
                                             ? <CheckCircle size={18} />
                                             : <Clock size={18} />}
                                         {access.enrollmentStatus === 'APPROVED' ? t('explore.enrollment_approved')
