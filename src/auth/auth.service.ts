@@ -49,8 +49,8 @@ export class AuthService {
         private userCache: UserCacheService,
     ) {}
 
-    private isPrivilegedRole(role: Role): boolean {
-        return role === Role.ADMIN || role === Role.FINANCE || role === Role.COURSE_MANAGER;
+    private requiresMandatoryTwoFactor(role: Role): boolean {
+        return role === Role.FINANCE || role === Role.COURSE_MANAGER;
     }
 
     private hashToken(token: string): string {
@@ -163,7 +163,7 @@ export class AuthService {
             return { requiresPasswordChange: true, tempToken };
         }
 
-        if (this.isPrivilegedRole(user.role) && !user.twoFactorEnabled) {
+        if (this.requiresMandatoryTwoFactor(user.role) && !user.twoFactorEnabled) {
             const tempToken = this.jwtService.sign(
                 { sub: user.id, email: user.email, role: user.role, purpose: '2fa_setup' },
                 { expiresIn: '5m' }
@@ -304,7 +304,7 @@ export class AuthService {
 
         const user = await this.prisma.user.findUnique({ where: { id: token.userId } });
         if (!user || !user.isActive) throw new UnauthorizedException('Account not available');
-        if (this.isPrivilegedRole(user.role) && !user.twoFactorEnabled) {
+        if (this.requiresMandatoryTwoFactor(user.role) && !user.twoFactorEnabled) {
             await this.revokeFamily(token.familyId, user.id);
             throw new UnauthorizedException('Two-factor authentication setup is required');
         }
@@ -491,8 +491,8 @@ export class AuthService {
         const pwMatches = await bcrypt.compare(password, user.passwordHash);
         if (!pwMatches) throw new BadRequestException('Password is incorrect');
 
-        if (this.isPrivilegedRole(user.role)) {
-            throw new ForbiddenException('Two-factor authentication is required and cannot be disabled for privileged accounts');
+        if (this.requiresMandatoryTwoFactor(user.role)) {
+            throw new ForbiddenException('Two-factor authentication is required and cannot be disabled for this account');
         }
 
         if (user.twoFactorEnabled) {
@@ -544,7 +544,7 @@ export class AuthService {
 
         if (!user.isActive) throw new ForbiddenException('Account is suspended');
 
-        if (this.isPrivilegedRole(user.role) && !user.twoFactorEnabled) {
+        if (this.requiresMandatoryTwoFactor(user.role) && !user.twoFactorEnabled) {
             const tempToken = this.jwtService.sign(
                 { sub: user.id, email: user.email, role: user.role, purpose: '2fa_setup' },
                 { expiresIn: '5m' }

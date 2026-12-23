@@ -10,10 +10,12 @@ import { normalizeTotpInput } from '@/lib/totp-code';
 export default function TwoFactorSettings({
     enabled: initialEnabled,
     sensitiveActionsRequireTwoFactor,
+    optionalForAdmin = false,
     onChanged,
 }: {
     enabled: boolean;
     sensitiveActionsRequireTwoFactor: boolean;
+    optionalForAdmin?: boolean;
     onChanged: () => void;
 }) {
     const { t } = useI18n();
@@ -86,7 +88,7 @@ export default function TwoFactorSettings({
                 <div>
                     <h3 className="text-xl font-black text-brand-navy dark:text-white">{t('profile.two_factor_title')}</h3>
                     <p className="text-sm text-gray-500 dark:text-gray-400">
-                        {enabled ? t('profile.two_factor_active') : t('profile.two_factor_inactive')}
+                        {enabled ? t('profile.two_factor_active') : optionalForAdmin ? t('profile.two_factor_admin_optional') : t('profile.two_factor_inactive')}
                     </p>
                 </div>
                 <span className={`ms-auto rounded-full px-3 py-1 text-xs font-bold ${enabled ? 'bg-green-100 text-green-700 dark:bg-green-500/10 dark:text-green-400' : 'bg-gray-100 text-gray-600 dark:bg-white/10 dark:text-gray-300'}`}>

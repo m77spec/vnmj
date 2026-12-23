@@ -92,7 +92,7 @@ function fullUser(over: Record<string, unknown> = {}) {
     };
 }
 
-describe('PHASE 5: privileged roles must use 2FA', () => {
+describe('PHASE 5: elevated roles use role-specific 2FA policy', () => {
     test('login rejects roles belonging to the other application surface', async () => {
         const previousAdminSurface = process.env.ADMIN_SURFACE;
         const previousDenyAdminAudience = process.env.DENY_ADMIN_AUD;
@@ -126,17 +126,22 @@ describe('PHASE 5: privileged roles must use 2FA', () => {
         }
     });
 
-    test('ADMIN and FINANCE must enroll 2FA before receiving a session', async () => {
+    test('ADMIN can sign in without 2FA while FINANCE must enroll before receiving a session', async () => {
         const pwHash = await bcrypt.hash('pw', 4);
-        for (const role of [Role.ADMIN, Role.FINANCE]) {
-            const { svc } = makeAuthService({
-                user: fullUser({ role, passwordHash: pwHash, twoFactorEnabled: false }),
-            });
-            const out: any = await svc.login({ email: 'admin@test.test', password: 'pw' } as any);
-            assert.equal(out.requiresTwoFactorSetup, true);
-            assert.equal(typeof out.tempToken, 'string');
-            assert.equal(out.access_token, undefined);
-        }
+        const { svc: adminService } = makeAuthService({
+            user: fullUser({ role: Role.ADMIN, passwordHash: pwHash, twoFactorEnabled: false }),
+        });
+        const adminResult: any = await adminService.login({ email: 'admin@test.test', password: 'pw' } as any);
+        assert.equal(adminResult.requiresTwoFactorSetup, undefined);
+        assert.equal(adminResult.access_token, 'tok');
+
+        const { svc: financeService } = makeAuthService({
+            user: fullUser({ role: Role.FINANCE, passwordHash: pwHash, twoFactorEnabled: false }),
+        });
+        const financeResult: any = await financeService.login({ email: 'admin@test.test', password: 'pw' } as any);
+        assert.equal(financeResult.requiresTwoFactorSetup, true);
+        assert.equal(typeof financeResult.tempToken, 'string');
+        assert.equal(financeResult.access_token, undefined);
     });
 
     test('an ADMIN that already has 2FA goes through the normal 2FA challenge', async () => {
@@ -149,7 +154,7 @@ describe('PHASE 5: privileged roles must use 2FA', () => {
         assert.equal(out.requiresTwoFactorSetup, undefined);
     });
 
-    test('refresh refuses privileged accounts until 2FA is enabled', async () => {
+    test('refresh allows ADMIN without 2FA while mandatory roles still require it', async () => {
         const { svc } = makeAuthService({ user: fullUser({ twoFactorEnabled: false }) });
         (svc as any).prisma.refreshToken.findUnique = async () => ({
             id: 'r1',
@@ -159,46 +164,78 @@ describe('PHASE 5: privileged roles must use 2FA', () => {
             revokedAt: null,
             expiresAt: new Date(Date.now() + 60_000),
         });
+        const refreshed = await svc.refresh('raw-token');
+        assert.equal(refreshed.access_token, 'tok');
+
+        const { svc: financeService } = makeAuthService({
+            user: fullUser({ role: Role.FINANCE, twoFactorEnabled: false }),
+        });
+        (financeService as any).prisma.refreshToken.findUnique = async () => ({
+            id: 'r1',
+            tokenHash: 'h',
+            userId: 'u1',
+            familyId: 'f1',
+            revokedAt: null,
+            expiresAt: new Date(Date.now() + 60_000),
+        });
         await assert.rejects(
-            () => svc.refresh('raw-token'),
+            () => financeService.refresh('raw-token'),
             (error: unknown) => error instanceof UnauthorizedException
                 && error.message === 'Two-factor authentication setup is required',
         );
     });
 
-    test('ADMIN and FINANCE cannot disable 2FA', async () => {
+    test('ADMIN can disable 2FA with password and TOTP while FINANCE cannot', async () => {
         const pwHash = await bcrypt.hash('pw', 4);
-        for (const role of [Role.ADMIN, Role.FINANCE]) {
-            const secret = generateSecret();
-            const { svc, getStored } = makeAuthService({
-                user: fullUser({
-                    role,
-                    passwordHash: pwHash,
-                    twoFactorEnabled: true,
-                    twoFactorSecret: secret,
-                }),
-            });
-            await assert.rejects(
-                () => svc.disable2FA('u1', 'pw', generateSync({ secret })),
-                (error: unknown) => error instanceof ForbiddenException,
-            );
-            assert.equal(getStored().twoFactorEnabled, true);
-            assert.notEqual(getStored().twoFactorSecret, null);
-        }
+        const secret = generateSecret();
+        const { svc: adminService, getStored: getAdmin } = makeAuthService({
+            user: fullUser({
+                role: Role.ADMIN,
+                passwordHash: pwHash,
+                twoFactorEnabled: true,
+                twoFactorSecret: secret,
+            }),
+        });
+        const result = await adminService.disable2FA('u1', 'pw', generateSync({ secret }));
+        assert.deepEqual(result, { ok: true, twoFactorEnabled: false });
+        assert.equal(getAdmin().twoFactorEnabled, false);
+        assert.equal(getAdmin().twoFactorSecret, null);
+
+        const financeSecret = generateSecret();
+        const { svc: financeService, getStored: getFinance } = makeAuthService({
+            user: fullUser({
+                role: Role.FINANCE,
+                passwordHash: pwHash,
+                twoFactorEnabled: true,
+                twoFactorSecret: financeSecret,
+            }),
+        });
+        await assert.rejects(
+            () => financeService.disable2FA('u1', 'pw', generateSync({ secret: financeSecret })),
+            (error: unknown) => error instanceof ForbiddenException,
+        );
+        assert.equal(getFinance().twoFactorEnabled, true);
     });
 
-    test('ADMIN and FINANCE must enroll 2FA after Google sign-in', async () => {
-        for (const role of [Role.ADMIN, Role.FINANCE]) {
-            const { svc } = makeAuthService({
-                user: fullUser({ role, twoFactorEnabled: false }),
-            });
-            const out: any = await svc.googleLogin({
-                user: { email: 'admin@test.test', emailVerified: true, providerId: 'google-subject-1' },
-            });
-            assert.equal(out.requiresTwoFactorSetup, true);
-            assert.equal(typeof out.tempToken, 'string');
-            assert.equal(out.access_token, undefined);
-        }
+    test('ADMIN can use Google sign-in without 2FA while FINANCE must enroll', async () => {
+        const { svc: adminService } = makeAuthService({
+            user: fullUser({ role: Role.ADMIN, twoFactorEnabled: false }),
+        });
+        const adminResult: any = await adminService.googleLogin({
+            user: { email: 'admin@test.test', emailVerified: true, providerId: 'google-subject-1' },
+        });
+        assert.equal(adminResult.requiresTwoFactorSetup, undefined);
+        assert.equal(adminResult.access_token, 'tok');
+
+        const { svc: financeService } = makeAuthService({
+            user: fullUser({ role: Role.FINANCE, twoFactorEnabled: false }),
+        });
+        const financeResult: any = await financeService.googleLogin({
+            user: { email: 'admin@test.test', emailVerified: true, providerId: 'google-subject-1' },
+        });
+        assert.equal(financeResult.requiresTwoFactorSetup, true);
+        assert.equal(typeof financeResult.tempToken, 'string');
+        assert.equal(financeResult.access_token, undefined);
     });
 });
 
@@ -250,9 +287,9 @@ describe('PHASE 5: StepUpGuard re-proves the caller for privileged mutations', (
             encryption as never,
         );
     };
-    const ctx = (over: { userId?: string; code?: string; header?: string } = {}) => {
+    const ctx = (over: { userId?: string; role?: Role; code?: string; header?: string } = {}) => {
         const req: any = {
-            user: over.userId ? { userId: over.userId } : undefined,
+            user: over.userId ? { userId: over.userId, role: over.role } : undefined,
             body: over.code !== undefined ? { stepupCode: over.code } : {},
             headers: over.header !== undefined ? { 'x-step-up-code': over.header } : {},
         };
@@ -296,6 +333,21 @@ describe('PHASE 5: StepUpGuard re-proves the caller for privileged mutations', (
         const guard = makeGuard({ twoFactorEnabled: false, twoFactorSecret: null });
         await assert.rejects(
             () => guard.canActivate(ctx({ userId: 'u1', code })),
+            (err: unknown) =>
+                err instanceof ForbiddenException &&
+                (err.getResponse() as any).stepUpRequired === true,
+        );
+    });
+
+    test('an ADMIN who opted out of 2FA may perform step-up actions', async () => {
+        const guard = makeGuard({ twoFactorEnabled: false, twoFactorSecret: null });
+        assert.equal(await guard.canActivate(ctx({ userId: 'u1', role: Role.ADMIN })), true);
+    });
+
+    test('other roles still need 2FA for step-up actions', async () => {
+        const guard = makeGuard({ twoFactorEnabled: false, twoFactorSecret: null });
+        await assert.rejects(
+            () => guard.canActivate(ctx({ userId: 'u1', role: Role.FINANCE })),
             (err: unknown) =>
                 err instanceof ForbiddenException &&
                 (err.getResponse() as any).stepUpRequired === true,

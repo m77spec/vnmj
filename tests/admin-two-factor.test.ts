@@ -79,8 +79,61 @@ describe('admin two-factor reset', () => {
         await assert.rejects(() => service.disableUserTwoFactor('missing', 'admin-1'), NotFoundException);
     });
 
-    test('refuses to reset two-factor authentication for privileged accounts', async () => {
-        for (const role of [Role.ADMIN, Role.FINANCE, Role.COURSE_MANAGER]) {
+    test('allows an admin to reset another admin account', async () => {
+        let updated = false;
+        const service = new UsersService(
+            {
+                user: {
+                    findUnique: async () => ({
+                        id: 'target-1',
+                        email: 'admin@example.test',
+                        role: Role.ADMIN,
+                        twoFactorEnabled: true,
+                    }),
+                    update: async () => {
+                        updated = true;
+                        return { id: 'target-1', email: 'admin@example.test', twoFactorEnabled: false };
+                    },
+                },
+                refreshToken: { updateMany: async () => ({ count: 1 }) },
+                $transaction: async (operations: Promise<unknown>[]) => Promise.all(operations),
+            } as unknown as PrismaService,
+            { logAction: async () => undefined } as unknown as AuditService,
+            { invalidate: async () => undefined } as unknown as UserCacheService,
+        );
+
+        assert.deepEqual(await service.disableUserTwoFactor('target-1', 'admin-1'), {
+            ok: true,
+            twoFactorEnabled: false,
+        });
+        assert.equal(updated, true);
+    });
+
+    test('does not allow using the administrator endpoint to reset its own 2FA', async () => {
+        const service = new UsersService(
+            {
+                user: {
+                    findUnique: async () => ({
+                        id: 'admin-1',
+                        email: 'admin@example.test',
+                        role: Role.ADMIN,
+                        twoFactorEnabled: true,
+                    }),
+                    update: async () => assert.fail('must use own security settings'),
+                },
+            } as unknown as PrismaService,
+            {} as AuditService,
+            {} as UserCacheService,
+        );
+
+        await assert.rejects(
+            () => service.disableUserTwoFactor('admin-1', 'admin-1'),
+            (error: unknown) => error instanceof ForbiddenException,
+        );
+    });
+
+    test('refuses to reset two-factor authentication for finance and course managers', async () => {
+        for (const role of [Role.FINANCE, Role.COURSE_MANAGER]) {
             const service = new UsersService(
                 {
                     user: {

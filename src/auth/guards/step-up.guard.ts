@@ -3,6 +3,7 @@ import { Request } from 'express';
 import { PrismaService } from '../../prisma/prisma.service';
 import { EncryptionService } from '../../encryption/encryption.service';
 import { verifyTotp } from '../../common/totp';
+import { Role } from '@prisma/client';
 
 /**
  * Step-up authentication for privileged mutations (refund decisions,
@@ -12,9 +13,9 @@ import { verifyTotp } from '../../common/totp';
  * secret.
  *
  * Rules:
- *  - The actor must have 2FA enabled with a stored secret. Disabling 2FA does
- *    not bypass this gate; privileged actions remain unavailable until it is
- *    enabled again.
+ *  - ADMIN accounts may opt out of 2FA; if disabled, their authenticated
+ *    session is sufficient for step-up protected actions.
+ *  - Other roles covered by this guard must have 2FA enabled with a secret.
  *  - The code is read from `x-step-up-code` (header) or `stepupCode` (body).
  *  - Every failure is a 403 with `stepUpRequired: true` so the frontend API
  *    layer can prompt for a code and transparently retry the identical request.
@@ -31,7 +32,7 @@ export class StepUpGuard implements CanActivate {
     async canActivate(context: ExecutionContext): Promise<boolean> {
         const req = context
             .switchToHttp()
-            .getRequest<Request & { user?: { userId?: string; id?: string } }>();
+            .getRequest<Request & { user?: { userId?: string; id?: string; role?: Role } }>();
         const userId = req.user?.userId ?? req.user?.id;
         if (!userId) throw new UnauthorizedException('Authentication required');
 
@@ -42,6 +43,7 @@ export class StepUpGuard implements CanActivate {
         if (!row) throw new UnauthorizedException('Account not found');
 
         if (!row.twoFactorEnabled || !row.twoFactorSecret) {
+            if (req.user?.role === Role.ADMIN) return true;
             throw new ForbiddenException({
                 statusCode: 403,
                 message: 'A two-factor code is required for this action',

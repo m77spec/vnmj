@@ -49,7 +49,7 @@ interface UserDetailsResponse {
 }
 
 const ROLES = ['STUDENT', 'INSTRUCTOR', 'COURSE_MANAGER', 'FINANCE', 'ADMIN'];
-const TWO_FACTOR_RESET_ALLOWED_ROLES = ['STUDENT', 'INSTRUCTOR'];
+const TWO_FACTOR_RESET_ALLOWED_ROLES = ['STUDENT', 'INSTRUCTOR', 'ADMIN'];
 
 const roleTone: Record<string, Tone> = {
     ADMIN: 'red',
@@ -262,6 +262,7 @@ export default function UsersManager({ view = 'all' }: { view?: UserView }) {
             !u.twoFactorEnabled
             || currentUser?.role !== 'ADMIN'
             || !TWO_FACTOR_RESET_ALLOWED_ROLES.includes(u.role)
+            || u.id === currentUser.userId
         ) return;
         if (!window.confirm(t('admin.disable_two_factor_confirm'))) return;
         setProcessingId(u.id);
@@ -505,7 +506,7 @@ export default function UsersManager({ view = 'all' }: { view?: UserView }) {
                                             <Pencil size={18} />
                                         </button>
                                         {currentUser?.role === 'ADMIN' && u.twoFactorEnabled && (
-                                            <button onClick={() => handleDisableTwoFactor(u)} disabled={processingId === u.id || !TWO_FACTOR_RESET_ALLOWED_ROLES.includes(u.role)} className="admin-action-btn ms-1 bg-amber-50 text-amber-700 hover:bg-amber-500 hover:text-white dark:bg-amber-500/10 dark:text-amber-300 tooltip disabled:opacity-40" title={TWO_FACTOR_RESET_ALLOWED_ROLES.includes(u.role) ? t('admin.disable_two_factor') : t('admin.two_factor_privileged_cannot_reset')}>
+                                            <button onClick={() => handleDisableTwoFactor(u)} disabled={processingId === u.id || !TWO_FACTOR_RESET_ALLOWED_ROLES.includes(u.role) || u.id === currentUser.userId} className="admin-action-btn ms-1 bg-amber-50 text-amber-700 hover:bg-amber-500 hover:text-white dark:bg-amber-500/10 dark:text-amber-300 tooltip disabled:opacity-40" title={u.id === currentUser.userId ? t('admin.two_factor_self_manage_in_profile') : TWO_FACTOR_RESET_ALLOWED_ROLES.includes(u.role) ? t('admin.disable_two_factor') : t('admin.two_factor_privileged_cannot_reset')}>
                                                 <ShieldOff size={18} />
                                             </button>
                                         )}

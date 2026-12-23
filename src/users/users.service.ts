@@ -614,8 +614,11 @@ export class UsersService {
             select: { id: true, email: true, role: true, twoFactorEnabled: true },
         });
         if (!existing) throw new NotFoundException('User not found');
-        if (existing.role === Role.ADMIN || existing.role === Role.FINANCE || existing.role === Role.COURSE_MANAGER) {
-            throw new ForbiddenException('Two-factor authentication cannot be reset for privileged accounts');
+        if (existing.role === Role.FINANCE || existing.role === Role.COURSE_MANAGER) {
+            throw new ForbiddenException('Two-factor authentication is required for this account');
+        }
+        if (existing.role === Role.ADMIN && id === adminId) {
+            throw new ForbiddenException('Use your own security settings to disable two-factor authentication');
         }
         if (!existing.twoFactorEnabled) return { ok: true, twoFactorEnabled: false };
 

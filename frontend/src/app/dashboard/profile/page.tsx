@@ -1027,7 +1027,8 @@ function ProfileContent() {
                                 {profile && (
                                     <TwoFactorSettings
                                         enabled={profile.twoFactorEnabled}
-                                        sensitiveActionsRequireTwoFactor={profile.role === 'ADMIN' || profile.role === 'FINANCE'}
+                                        sensitiveActionsRequireTwoFactor={profile.role === 'FINANCE' || profile.role === 'COURSE_MANAGER'}
+                                        optionalForAdmin={profile.role === 'ADMIN'}
                                         onChanged={refetch}
                                     />
                                 )}
