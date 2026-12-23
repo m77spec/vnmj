@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, API_BASE_URL, getErrorMessage } from '@/lib/api';
+import { api, API_BASE_URL, getErrorMessage, downloadProtectedFile } from '@/lib/api';
 import { useI18n } from '@/lib/i18n-context';
 import { useAuth } from '@/lib/auth-context';
 import { io, Socket } from 'socket.io-client';
@@ -173,16 +173,14 @@ export default function BatchChatsPage() {
     const renderAttachment = (m: ChatMsg) => {
         if (!m.attachmentUrl) return null;
         const isImage = m.attachmentType?.startsWith('image/');
-        return isImage ? (
-            <a href={`${API_BASE_URL}${m.attachmentUrl}`} target="_blank" rel="noreferrer" className="block mt-2">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={`${API_BASE_URL}${m.attachmentUrl}`} alt="attachment" className="max-h-48 rounded-xl border border-gray-200 dark:border-white/10" />
-            </a>
-        ) : (
-            <a href={`${API_BASE_URL}${m.attachmentUrl}`} target="_blank" rel="noreferrer" className="mt-2 inline-flex items-center gap-1.5 text-brand-gold-dark dark:text-brand-gold-light underline text-xs">
-                <FileText size={13} /> {t('courseChat.view_attachment')}
-            </a>
-        );
+        const protectedPath = m.attachmentUrl.startsWith('/uploads/private/chat/')
+            ? `/chat/private-file/${m.attachmentUrl.split('/uploads/private/chat/')[1]}`
+            : null;
+        return protectedPath ? (
+            <button type="button" onClick={() => void downloadProtectedFile(protectedPath)} className="mt-2 inline-flex items-center gap-1.5 text-brand-gold-dark dark:text-brand-gold-light underline text-xs">
+                {isImage ? <ImageIcon size={13} /> : <FileText size={13} />} {t('courseChat.view_attachment')}
+            </button>
+        ) : null;
     };
 
     const renderBubble = (m: ChatMsg) => (

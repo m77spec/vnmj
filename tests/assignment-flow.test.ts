@@ -10,7 +10,7 @@ import { TasksService } from '../src/tasks/tasks.service';
  *
  *  1. The instructor of record could not manage the tasks of their own course.
  *     `Course.instructorId` and `CourseOpening.instructorId` are separate
- *     columns, and every check keyed on the batch one only — so creating the
+ *     columns, and every check keyed on the batch one only â€” so creating the
  *     task returned 403, the student panel stayed empty, and it read as "the
  *     assignment feature does not work".
  *  2. Students whose enrollment predates `Enrollment.openingId` (nullable, added
@@ -184,7 +184,7 @@ describe('assignment: the instructor of record can set the work for their own co
         });
 
         const task = await service.createTask('opn-1', {
-            titleAr: 'تمرين أول', titleEn: 'First exercise', maxScore: 20,
+            titleAr: 'ØªÙ…Ø±ÙŠÙ† Ø£ÙˆÙ„', titleEn: 'First exercise', maxScore: 20,
         }, 'owner', Role.INSTRUCTOR);
 
         assert.equal(task.id, 'task-1');
@@ -206,7 +206,7 @@ describe('assignment: the instructor of record can set the work for their own co
         const { service } = makeHarness({
             courses: [COURSE],
             openings: [BATCH_OWNED_BY_SOMEONE_ELSE],
-            tasks: [{ id: 'task-1', openingId: 'opn-1', titleAr: 'م', titleEn: 't', maxScore: 10, submissions: [] }],
+            tasks: [{ id: 'task-1', openingId: 'opn-1', titleAr: 'Ù…', titleEn: 't', maxScore: 10, submissions: [] }],
         });
 
         const tasks = await service.listTasks('opn-1', 'owner', Role.INSTRUCTOR);
@@ -221,7 +221,7 @@ describe('assignment: only approved enrollments may submit work', () => {
                 courses: [COURSE],
                 openings: [BATCH_OWNED_BY_SOMEONE_ELSE],
                 enrollments: [{ id: 'enr-1', studentId: 'stu-1', courseId: 'crs-1', openingId: 'opn-1', status }],
-                tasks: [{ id: 'task-1', openingId: 'opn-1', titleAr: 'م', titleEn: 't', maxScore: 10 }],
+                tasks: [{ id: 'task-1', openingId: 'opn-1', titleAr: 'Ù…', titleEn: 't', maxScore: 10 }],
             });
 
             await assert.rejects(
@@ -241,7 +241,7 @@ describe('assignment: a student whose batch was never recorded still gets their 
             courses: [COURSE],
             openings: [BATCH_OWNED_BY_SOMEONE_ELSE],
             enrollments: [{ id: 'enr-1', studentId: 'stu-1', courseId: 'crs-1', openingId: null, status: 'APPROVED' }],
-            tasks: [{ id: 'task-1', openingId: 'opn-1', titleAr: 'م', titleEn: 't', maxScore: 10, submissions: [] }],
+            tasks: [{ id: 'task-1', openingId: 'opn-1', titleAr: 'Ù…', titleEn: 't', maxScore: 10, submissions: [] }],
         });
 
         const tasks = await service.listStudentCourseTasks('crs-1', 'stu-1');
@@ -253,7 +253,7 @@ describe('assignment: a student whose batch was never recorded still gets their 
             courses: [COURSE],
             openings: [BATCH_OWNED_BY_SOMEONE_ELSE],
             enrollments: [{ id: 'enr-1', studentId: 'stu-1', courseId: 'crs-1', openingId: null, status: 'APPROVED' }],
-            tasks: [{ id: 'task-1', openingId: 'opn-1', titleAr: 'م', titleEn: 't', maxScore: 10 }],
+            tasks: [{ id: 'task-1', openingId: 'opn-1', titleAr: 'Ù…', titleEn: 't', maxScore: 10 }],
         });
 
         await service.submitTask('task-1', 'stu-1', { content: 'done' });
@@ -278,18 +278,18 @@ describe('assignment: a student can submit a file of any type', () => {
             courses: [COURSE],
             openings: [BATCH_OWNED_BY_SOMEONE_ELSE],
             enrollments: [{ id: 'enr-1', studentId: 'stu-1', courseId: 'crs-1', openingId: 'opn-1', status: 'APPROVED' }],
-            tasks: [{ id: 'task-1', openingId: 'opn-1', titleAr: 'م', titleEn: 't', maxScore: 10 }],
+            tasks: [{ id: 'task-1', openingId: 'opn-1', titleAr: 'Ù…', titleEn: 't', maxScore: 10 }],
         });
 
         const saved = await service.submitTask('task-1', 'stu-1', {
             content: 'attached',
-            attachmentUrl: '/uploads/tasks/submission-123.zip',
+            attachmentUrl: '/uploads/private/tasks/submission-123.zip',
             attachmentName: 'my solution.zip',
             attachmentType: 'application/zip',
             attachmentSize: 2048,
         });
 
-        assert.equal(saved.attachmentUrl, '/uploads/tasks/submission-123.zip');
+        assert.equal(saved.attachmentUrl, '/uploads/private/tasks/submission-123.zip');
         assert.equal(saved.attachmentName, 'my solution.zip');
         assert.equal(saved.attachmentType, 'application/zip');
         assert.equal(saved.attachmentSize, 2048);
@@ -301,13 +301,13 @@ describe('assignment: a student can submit a file of any type', () => {
             courses: [COURSE],
             openings: [BATCH_OWNED_BY_SOMEONE_ELSE],
             enrollments: [{ id: 'enr-1', studentId: 'stu-1', courseId: 'crs-1', openingId: 'opn-1', status: 'APPROVED' }],
-            tasks: [{ id: 'task-1', openingId: 'opn-1', titleAr: 'م', titleEn: 't', maxScore: 10 }],
+            tasks: [{ id: 'task-1', openingId: 'opn-1', titleAr: 'Ù…', titleEn: 't', maxScore: 10 }],
         });
 
         for (const bad of [
             '/etc/passwd',
             '/uploads/chat/secret.pdf',
-            '/uploads/tasks/../../../etc/passwd',
+            '/uploads/private/tasks/../../../etc/passwd',
             'https://evil.example.com/x.pdf',
         ]) {
             await assert.rejects(
@@ -323,11 +323,11 @@ describe('assignment: a student can submit a file of any type', () => {
             courses: [COURSE],
             openings: [BATCH_OWNED_BY_SOMEONE_ELSE],
             enrollments: [{ id: 'enr-1', studentId: 'stu-1', courseId: 'crs-1', openingId: 'opn-1', status: 'APPROVED' }],
-            tasks: [{ id: 'task-1', openingId: 'opn-1', titleAr: 'م', titleEn: 't', maxScore: 10 }],
+            tasks: [{ id: 'task-1', openingId: 'opn-1', titleAr: 'Ù…', titleEn: 't', maxScore: 10 }],
         });
 
         const saved = await service.submitTask('task-1', 'stu-1', {
-            attachmentUrl: '/uploads/tasks/submission-9.pdf',
+            attachmentUrl: '/uploads/private/tasks/submission-9.pdf',
             attachmentName: '../../etc/passwd',
         });
         assert.equal(saved.attachmentName, 'passwd');
@@ -338,17 +338,17 @@ describe('assignment: a student can submit a file of any type', () => {
             courses: [COURSE],
             openings: [BATCH_OWNED_BY_SOMEONE_ELSE],
             enrollments: [{ id: 'enr-1', studentId: 'stu-1', courseId: 'crs-1', openingId: 'opn-1', status: 'APPROVED' }],
-            tasks: [{ id: 'task-1', openingId: 'opn-1', titleAr: 'م', titleEn: 't', maxScore: 10 }],
+            tasks: [{ id: 'task-1', openingId: 'opn-1', titleAr: 'Ù…', titleEn: 't', maxScore: 10 }],
             submissions: [{
                 id: 'sub-1', taskId: 'task-1', enrollmentId: 'enr-1',
-                attachmentUrl: '/uploads/tasks/submission-1.pdf',
+                attachmentUrl: '/uploads/private/tasks/submission-1.pdf',
                 attachmentName: 'report.pdf', attachmentType: 'application/pdf', attachmentSize: 10,
             }],
         });
 
         await service.submitTask('task-1', 'stu-1', { content: 'see attached' });
         const update = writes[0].args.data;
-        assert.equal(update.attachmentUrl, '/uploads/tasks/submission-1.pdf');
+        assert.equal(update.attachmentUrl, '/uploads/private/tasks/submission-1.pdf');
         assert.equal(update.attachmentName, 'report.pdf');
     });
 
@@ -357,12 +357,12 @@ describe('assignment: a student can submit a file of any type', () => {
             courses: [COURSE],
             openings: [BATCH_OWNED_BY_SOMEONE_ELSE],
             enrollments: [{ id: 'enr-1', studentId: 'stu-1', courseId: 'crs-1', openingId: 'opn-1', status: 'APPROVED' }],
-            tasks: [{ id: 'task-1', openingId: 'opn-1', titleAr: 'م', titleEn: 't', maxScore: 10 }],
+            tasks: [{ id: 'task-1', openingId: 'opn-1', titleAr: 'Ù…', titleEn: 't', maxScore: 10 }],
             submissions: [{ id: 'sub-1', taskId: 'task-1', enrollmentId: 'enr-1', score: 8 }],
         });
 
         await assert.rejects(
-            () => service.submitTask('task-1', 'stu-1', { attachmentUrl: '/uploads/tasks/new.pdf' }),
+            () => service.submitTask('task-1', 'stu-1', { attachmentUrl: '/uploads/private/tasks/new.pdf' }),
             /graded submission cannot be changed/i,
         );
         await assert.rejects(
@@ -381,7 +381,7 @@ describe('assignment: changing a task due date does not alter its submissions', 
         const { service, writes, calls } = makeHarness({
             courses: [COURSE],
             openings: [BATCH_OWNED_BY_SOMEONE_ELSE],
-            tasks: [{ id: 'task-1', openingId: 'opn-1', titleAr: 'م', titleEn: 't', maxScore: 10, dueDate: new Date('2025-01-01') }],
+            tasks: [{ id: 'task-1', openingId: 'opn-1', titleAr: 'Ù…', titleEn: 't', maxScore: 10, dueDate: new Date('2025-01-01') }],
             submissions: [submission],
         });
 
@@ -398,7 +398,7 @@ describe('assignment: the instructor sees who submitted what, and can grade it',
     const graded = {
         courses: [COURSE],
         openings: [BATCH_OWNED_BY_SOMEONE_ELSE],
-        tasks: [{ id: 'task-1', openingId: 'opn-1', titleAr: 'مهمة', titleEn: 'Task', maxScore: 10 }],
+        tasks: [{ id: 'task-1', openingId: 'opn-1', titleAr: 'Ù…Ù‡Ù…Ø©', titleEn: 'Task', maxScore: 10 }],
         submissions: [{
             id: 'sub-1',
             taskId: 'task-1',
@@ -420,7 +420,7 @@ describe('assignment: the instructor sees who submitted what, and can grade it',
     test('a score above the task maximum is refused', async () => {
         const { service } = makeHarness({
             ...graded,
-            tasks: [{ id: 'task-1', openingId: 'opn-1', titleAr: 'م', titleEn: 't', maxScore: 10 }],
+            tasks: [{ id: 'task-1', openingId: 'opn-1', titleAr: 'Ù…', titleEn: 't', maxScore: 10 }],
         });
 
         await assert.rejects(
@@ -432,7 +432,7 @@ describe('assignment: the instructor sees who submitted what, and can grade it',
     test('a score within the maximum is stored with the note', async () => {
         const { service, writes } = makeHarness({
             ...graded,
-            tasks: [{ id: 'task-1', openingId: 'opn-1', titleAr: 'م', titleEn: 't', maxScore: 10 }],
+            tasks: [{ id: 'task-1', openingId: 'opn-1', titleAr: 'Ù…', titleEn: 't', maxScore: 10 }],
         });
 
         await service.gradeSubmission('sub-1', 'owner', Role.INSTRUCTOR, 8, 'good work');

@@ -8,6 +8,9 @@ import { ChatService } from './chat.service';
 import { ChatGateway } from './chat.gateway';
 import { hasValidUploadedSignature } from '../common/file-signatures';
 import { createUploadStorage, removeUploadedFile, uploadUrl } from '../common/upload-storage';
+import { readPrivateUpload, resolvePrivateUpload } from '../common/private-uploads';
+import { Res } from '@nestjs/common';
+import { Response } from 'express';
 
 
 const DIRECT_ROLES = [Role.STUDENT, Role.INSTRUCTOR, Role.COURSE_MANAGER, Role.FINANCE, Role.ADMIN];
@@ -19,6 +22,21 @@ export class ChatController {
         private readonly chatService: ChatService,
         private readonly chatGateway: ChatGateway,
     ) { }
+
+    @Roles(Role.STUDENT, Role.INSTRUCTOR, Role.COURSE_MANAGER, Role.ADMIN)
+    @Get('private-file/*path')
+    async downloadPrivateFile(@Param('path') path: string | string[], @Request() req: any, @Res() res: Response) {
+        const relativePath = Array.isArray(path) ? path.join('/') : path;
+        const fileUrl = `/uploads/private/chat/${relativePath}`;
+        await this.chatService.authorizePrivateAttachment(fileUrl, req.user.userId, req.user.role);
+        const resolved = await resolvePrivateUpload(fileUrl, ['chat']);
+        const content = await readPrivateUpload(resolved);
+        res.setHeader('Content-Type', 'application/octet-stream');
+        res.setHeader('Content-Disposition', `attachment; filename="${relativePath.split('/').pop()?.replace(/["\\\r\n]/g, '') || 'attachment'}"`);
+        res.setHeader('Cache-Control', 'private, no-store');
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        return res.send(content);
+    }
 
     @Roles(Role.STUDENT, Role.INSTRUCTOR, Role.COURSE_MANAGER, Role.FINANCE, Role.ADMIN)
     @Get('rooms')
@@ -113,7 +131,7 @@ export class ChatController {
     @Post('upload')
     @UseInterceptors(FileInterceptor('file', {
         storage: createUploadStorage({
-            destination: () => './uploads/chat',
+            destination: () => './uploads/private/chat',
             filename: (_req, file) => {
                 const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1e9);
                 // Use fixed extension based on validated MIME type

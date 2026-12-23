@@ -4,6 +4,7 @@ import { AuditService } from '../audit/audit.service';
 import { EnrollmentStatus, Role, Prisma } from '@prisma/client';
 import { NotificationsService } from '../notifications/notifications.service';
 import { CoursesService } from '../courses/courses.service';
+import { removeStoredUpload } from '../common/upload-storage';
 
 @Injectable()
 export class TasksService {
@@ -307,6 +308,12 @@ export class TasksService {
                 await this.assertModuleBelongsToCourse(dto.moduleId, task.openingId);
             }
         }
+        if (dto.attachmentUrl !== undefined && dto.attachmentUrl) {
+            if (!/^\/uploads\/private\/tasks\/[A-Za-z0-9._-]+$/.test(dto.attachmentUrl) || dto.attachmentUrl.includes('..')) {
+                throw new BadRequestException('Attachment must be an uploaded file');
+            }
+        }
+        const oldAttachmentUrl = task.attachmentUrl;
         const updated = await this.prisma.courseTask.update({
             where: { id: taskId },
             data: {
@@ -326,6 +333,9 @@ export class TasksService {
                 links: dto.links !== undefined ? (dto.links?.length ? dto.links as any : null) : task.links,
             },
         });
+        if (dto.attachmentUrl !== undefined && oldAttachmentUrl && oldAttachmentUrl !== updated.attachmentUrl) {
+            await Promise.allSettled([removeStoredUpload(oldAttachmentUrl)]);
+        }
         await this.audit.logAction(`Updated task ${taskId} (Opening ${task.openingId})`, undefined, actorId);
         await this.audit.logOpeningActivity?.(task.openingId, actorId, 'task_updated', {
             entityType: 'task',
@@ -345,7 +355,18 @@ export class TasksService {
             entityId: taskId,
             titleAr: task.titleAr,
         });
-        return this.prisma.courseTask.delete({ where: { id: taskId } });
+        const submissions = await this.prisma.taskSubmission.findMany({
+            where: { taskId },
+            select: { attachmentUrl: true },
+        });
+        const deleted = await this.prisma.courseTask.delete({ where: { id: taskId } });
+        await Promise.allSettled([
+            ...(task.attachmentUrl ? [removeStoredUpload(task.attachmentUrl)] : []),
+            ...submissions.flatMap((submission) => submission.attachmentUrl
+                ? [removeStoredUpload(submission.attachmentUrl)]
+                : []),
+        ]);
+        return deleted;
     }
 
     // ---------- Submissions ----------
@@ -438,6 +459,14 @@ export class TasksService {
             },
         });
         }
+        const oldAttachmentUrl = existing?.attachmentUrl ?? null;
+        const newAttachmentUrl = submission.attachmentUrl ?? null;
+        if (replacingFile || clearingFile) {
+            if (oldAttachmentUrl && oldAttachmentUrl !== newAttachmentUrl) {
+                await Promise.allSettled([removeStoredUpload(oldAttachmentUrl)]);
+            }
+        }
+
         await this.audit.logAction(`Student ${studentId} submitted Task ${taskId} (Opening ${task.openingId})`, undefined, studentId);
         await this.audit.logOpeningActivity?.(task.openingId, studentId, 'task_submission', {
             entityType: 'task_submission',
@@ -470,7 +499,7 @@ export class TasksService {
             // means the client is posting something we never issued.
             throw new BadRequestException('Attachment must be an uploaded file');
         }
-        if (!/^\/uploads\/tasks\/[A-Za-z0-9._-]+$/.test(value) || value.includes('..')) {
+        if (!/^\/uploads\/private\/tasks\/[A-Za-z0-9._-]+$/.test(value) || value.includes('..')) {
             throw new BadRequestException('Attachment must be an uploaded file');
         }
         return { url: value };
@@ -482,6 +511,32 @@ export class TasksService {
         const base = name.replace(/\\/g, '/').split('/').pop() ?? '';
         const cleaned = base.replace(/[\u0000-\u001F\u007F]/g, '').trim().slice(0, 200);
         return cleaned.length ? cleaned : null;
+    }
+
+    async getPrivateFile(taskId: string, submissionId: string | undefined, actorId: string, actorRole: Role): Promise<{ url: string; name: string; mimeType: string | null }> {
+        const task = await this.getTaskOrThrow(taskId);
+        let submission;
+
+        if (actorRole === Role.STUDENT) {
+            const enrollmentId = await this.getEnrollmentId(actorId, task.openingId);
+            if (!enrollmentId) throw new ForbiddenException('You are not enrolled in this opening');
+            submission = await this.prisma.taskSubmission.findUnique({
+                where: { taskId_enrollmentId: { taskId, enrollmentId } },
+            });
+        } else {
+            await this.assertCanManageOpening(task.openingId, actorId, actorRole, ['canManageTasks', 'canGrade']);
+            submission = submissionId
+                ? await this.prisma.taskSubmission.findUnique({ where: { id: submissionId } })
+                : null;
+            if (submission && submission.taskId !== taskId) throw new ForbiddenException('Submission does not belong to this task');
+        }
+
+        if (!submission?.attachmentUrl) throw new NotFoundException('Submission file not found');
+        return {
+            url: submission.attachmentUrl,
+            name: submission.attachmentName || 'submission-file',
+            mimeType: submission.attachmentType || null,
+        };
     }
 
     async getMySubmission(taskId: string, studentId: string) {

@@ -160,7 +160,7 @@ export class LessonsController {
     if (content.isHtml) {
       response.setHeader(
         'Content-Security-Policy',
-        "default-src 'self' data: blob: https:; script-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob: https:; style-src 'self' 'unsafe-inline' data: https:; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; font-src 'self' data: blob: https:; connect-src 'self' https:; frame-src 'self' data: blob: https:; object-src 'none'; base-uri 'self'; form-action 'self' https:",
+        "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'",
       );
     }
     response.send(content.buffer);

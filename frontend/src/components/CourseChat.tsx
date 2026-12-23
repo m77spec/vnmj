@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { io, Socket } from 'socket.io-client';
-import { api, API_BASE_URL, getErrorMessage } from '@/lib/api';
+import { api, API_BASE_URL, getErrorMessage, downloadProtectedFile } from '@/lib/api';
 import { useI18n } from '@/lib/i18n-context';
 import { useAuth } from '@/lib/auth-context';
 import toast from 'react-hot-toast';
@@ -277,25 +277,14 @@ export default function CourseChat({ courseId, variant }: CourseChatProps) {
     const renderAttachment = (m: ChatMsg) => {
         if (!m.attachmentUrl) return null;
         const isImage = m.attachmentType?.startsWith('image/');
-        return isImage ? (
-            <a href={`${API_BASE_URL}${m.attachmentUrl}`} target="_blank" rel="noreferrer" className="block mt-2">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                    src={`${API_BASE_URL}${m.attachmentUrl}`}
-                    alt="attachment"
-                    className="max-h-48 max-w-full h-auto object-contain rounded-xl border border-brand-mist"
-                />
-            </a>
-        ) : (
-            <a
-                href={`${API_BASE_URL}${m.attachmentUrl}`}
-                target="_blank"
-                rel="noreferrer"
-                className="mt-2 inline-flex items-center gap-1.5 text-accent underline text-xs"
-            >
-                <FileText size={13} /> {t('courseChat.view_attachment')}
-            </a>
-        );
+        const protectedPath = m.attachmentUrl.startsWith('/uploads/private/chat/')
+            ? `/chat/private-file/${m.attachmentUrl.split('/uploads/private/chat/')[1]}`
+            : null;
+        return protectedPath ? (
+            <button type="button" onClick={() => void downloadProtectedFile(protectedPath)} className="mt-2 inline-flex items-center gap-1.5 text-accent underline text-xs">
+                {isImage ? <ImageIcon size={13} /> : <FileText size={13} />} {t('courseChat.view_attachment')}
+            </button>
+        ) : null;
     };
 
     const renderBubble = (m: ChatMsg) => (

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { isAxiosError } from 'axios';
-import { api, API_BASE_URL, getErrorMessage } from '@/lib/api';
+import { api, API_BASE_URL, getErrorMessage, downloadProtectedFile } from '@/lib/api';
 import { useI18n } from '@/lib/i18n-context';
 import { formatDate, formatDateTime, isAfterDeadline } from '@/lib/format';
 import toast from 'react-hot-toast';
@@ -296,9 +296,7 @@ export default function StudentTasksPanel({ courseId, openingId, canSubmit = tru
                         const graded = typeof mySubmission?.score === 'number';
                         const status = getTaskStatus(task, now);
                         const overdue = status === 'missing';
-                        const submittedFileUrl = mySubmission?.attachmentUrl
-                            ? (mySubmission.attachmentUrl.startsWith('/') ? API_BASE_URL + mySubmission.attachmentUrl : mySubmission.attachmentUrl)
-                            : null;
+                        const submittedFileUrl = mySubmission?.attachmentUrl || null;
                         const chosen = files[task.id] ?? null;
                         return (
                             <div key={task.id} className="border border-line rounded-2xl p-5 bg-surface-raised shadow-sm">
@@ -326,12 +324,21 @@ export default function StudentTasksPanel({ courseId, openingId, canSubmit = tru
                                             <p className="text-sm text-ink-subtle mt-1 whitespace-pre-wrap">{pick(task, 'description')}</p>
                                         )}
                                         {task.attachmentUrl && (
-                                            <a href={task.attachmentUrl.startsWith('/') ? API_BASE_URL + task.attachmentUrl : task.attachmentUrl}
-                                                target="_blank" rel="noreferrer"
-                                                className="inline-flex items-center gap-1.5 text-xs font-bold text-ink underline mt-2">
-                                                <Paperclip size={13} />
-                                                {task.attachmentName || t('tasks.attachment')}
-                                            </a>
+                                            task.attachmentUrl.startsWith('/uploads/private/tasks/') ? (
+                                                <button type="button"
+                                                    onClick={() => void downloadProtectedFile(`/tasks/${task.id}/private-file`)}
+                                                    className="inline-flex items-center gap-1.5 text-xs font-bold text-ink underline mt-2">
+                                                    <Paperclip size={13} />
+                                                    {task.attachmentName || t('tasks.attachment')}
+                                                </button>
+                                            ) : (
+                                                <a href={task.attachmentUrl}
+                                                    target="_blank" rel="noreferrer"
+                                                    className="inline-flex items-center gap-1.5 text-xs font-bold text-ink underline mt-2">
+                                                    <Paperclip size={13} />
+                                                    {task.attachmentName || t('tasks.attachment')}
+                                                </a>
+                                            )
                                         )}
                                         {task.links?.map((link, index) => (
                                             <a
@@ -370,12 +377,13 @@ export default function StudentTasksPanel({ courseId, openingId, canSubmit = tru
                                             </p>
                                         )}
                                         {submittedFileUrl && (
-                                            <a href={submittedFileUrl} target="_blank" rel="noreferrer"
+                                            <button type="button"
+                                                onClick={() => void downloadProtectedFile(`/tasks/${task.id}/private-file?submissionId=${encodeURIComponent(mySubmission?.id || '')}`)}
                                                 className="inline-flex items-center gap-2 text-sm font-bold text-ink">
                                                 <FileText size={15} />
                                                 {mySubmission?.attachmentName || t('tasks.attachment')}
                                                 {mySubmission?.attachmentSize ? ` (${formatFileSize(mySubmission.attachmentSize)})` : ''}
-                                            </a>
+                                            </button>
                                         )}
                                     </div>
                                 ) : mySubmission ? (
@@ -384,12 +392,13 @@ export default function StudentTasksPanel({ courseId, openingId, canSubmit = tru
                                             {t('tasks.submitted_at')} {formatDateTime(mySubmission.submittedAt, { locale })}
                                         </div>
                                         {submittedFileUrl && (
-                                            <a href={submittedFileUrl} target="_blank" rel="noreferrer"
+                                            <button type="button"
+                                                onClick={() => void downloadProtectedFile(`/tasks/${task.id}/private-file?submissionId=${encodeURIComponent(mySubmission.id)}`)}
                                                 className="inline-flex items-center gap-2 text-sm font-bold text-ink">
                                                 <FileText size={15} />
                                                 {mySubmission.attachmentName || t('tasks.attachment')}
                                                 {mySubmission.attachmentSize ? ` (${formatFileSize(mySubmission.attachmentSize)})` : ''}
-                                            </a>
+                                            </button>
                                         )}
                                         <p className="text-xs text-ink-subtle">{t('tasks.resubmit_hint')}</p>
                                     </div>

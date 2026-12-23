@@ -97,7 +97,9 @@ async function bootstrap() {
         if (
             p === '/receipts' || p.startsWith('/receipts/') ||
             p === '/cvs' || p.startsWith('/cvs/') ||
-            p === '/private' || p.startsWith('/private/')
+            p === '/private' || p.startsWith('/private/') ||
+            p === '/tasks' || p.startsWith('/tasks/') ||
+            p === '/chat' || p.startsWith('/chat/')
         ) {
             res.status(404).send({ statusCode: 404, message: 'Not Found' });
             return;

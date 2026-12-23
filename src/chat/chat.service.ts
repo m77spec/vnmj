@@ -683,6 +683,28 @@ export class ChatService {
         }));
     }
 
+    async authorizePrivateAttachment(fileUrl: string, userId: string, role: Role): Promise<void> {
+        const roomMessage = await this.prisma.chatMessage.findFirst({
+            where: { attachmentUrl: fileUrl },
+            select: { roomId: true },
+        });
+        if (roomMessage) {
+            if (await this.userHasRoomAccess(roomMessage.roomId, userId)) return;
+            throw new ForbiddenException('You do not have access to this attachment');
+        }
+
+        const directMessage = await this.prisma.directMessage.findFirst({
+            where: { attachmentUrl: fileUrl },
+            select: { chatId: true },
+        });
+        if (directMessage) {
+            if (await this.userHasDirectAccess(directMessage.chatId, userId, role)) return;
+            throw new ForbiddenException('You do not have access to this attachment');
+        }
+
+        throw new NotFoundException('Attachment not found');
+    }
+
     private async onlyApprovedDirectChats<T extends { courseId: string; studentId: string }>(chats: T[]): Promise<T[]> {
         if (chats.length === 0) return [];
         const enrollments = await this.prisma.enrollment.findMany({

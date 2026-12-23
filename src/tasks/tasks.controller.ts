@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Patch, Delete, Param, Body, Query, UseGuards, Request, BadRequestException, UseInterceptors, UploadedFile } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Delete, Param, Body, Query, UseGuards, Request, BadRequestException, UseInterceptors, UploadedFile, Res } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiConsumes } from '@nestjs/swagger';
 import { TasksService } from './tasks.service';
@@ -11,6 +11,8 @@ import { PERMISSIONS } from '../auth/permissions/permissions';
 import { Role } from '@prisma/client';
 import { hasValidUploadedSignature } from '../common/file-signatures';
 import { createUploadStorage, removeUploadedFile, uploadUrl } from '../common/upload-storage';
+import { readPrivateUpload, resolvePrivateUpload } from '../common/private-uploads';
+import { Response } from 'express';
 
 const STAFF_ROLES = [Role.ADMIN, Role.COURSE_MANAGER, Role.INSTRUCTOR];
 
@@ -56,6 +58,20 @@ export class TasksController {
     @Get('opening/:openingId/roster')
     taskRoster(@Param('openingId') openingId: string, @Request() req: any) {
         return this.tasksService.getTaskRoster(openingId, req.user.userId, req.user.role);
+    }
+
+    @ApiOperation({ summary: 'Download an authenticated task submission or task attachment' })
+    @Roles(Role.STUDENT, Role.INSTRUCTOR, Role.COURSE_MANAGER, Role.ADMIN)
+    @Get(':id/private-file')
+    async downloadPrivateFile(@Param('id') taskId: string, @Query('submissionId') submissionId: string | undefined, @Request() req: any, @Res() res: Response) {
+        const file = await this.tasksService.getPrivateFile(taskId, submissionId, req.user.userId, req.user.role);
+        const resolved = await resolvePrivateUpload(file.url, ['tasks']);
+        const content = await readPrivateUpload(resolved);
+        res.setHeader('Content-Type', file.mimeType || 'application/octet-stream');
+        res.setHeader('Content-Disposition', `attachment; filename="${file.name.replace(/["\\\r\n]/g, '')}"`);
+        res.setHeader('Cache-Control', 'private, no-store');
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        return res.send(content);
     }
 
     @ApiOperation({ summary: 'Create a task for an opening (instructor of the opening or staff)' })
@@ -116,7 +132,7 @@ export class TasksController {
     @Post(':id/submit-file')
     @UseInterceptors(FileInterceptor('file', {
         storage: createUploadStorage({
-            destination: () => uploadDir,
+            destination: () => './uploads/private/tasks',
             filename: (_req, file) => safeStoredName(file.originalname, file.mimetype),
         }),
         limits: {
