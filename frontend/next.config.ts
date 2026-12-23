@@ -52,6 +52,15 @@ const nextConfig: NextConfig = {
         locale: false,
         destination: 'https://fonts.gstatic.com/s/roboto/v30/KFOmCnqEu92Fr1Mu4mxK.woff2',
       },
+      {
+        source: '/courses/Roboto-Regular.ttf',
+        destination: 'https://fonts.gstatic.com/s/roboto/v30/KFOmCnqEu92Fr1Mu4mxK.woff2',
+      },
+      {
+        source: '/:locale/courses/Roboto-Regular.ttf',
+        locale: false,
+        destination: 'https://fonts.gstatic.com/s/roboto/v30/KFOmCnqEu92Fr1Mu4mxK.woff2',
+      },
     ];
   },
   async redirects() {
