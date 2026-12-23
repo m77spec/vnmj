@@ -336,6 +336,85 @@ describe('refund processing', () => {
         assert.equal(request.id, 'refund-1');
     });
 
+    test('validates wallet phone numbers and stores localized digits in a normalized form', async () => {
+        const opening = {
+            id: 'opening-1',
+            instructorId: 'instructor-1',
+            courseId: 'course-1',
+            status: 'DRAFT',
+            startDate: null,
+            refundWindowDays: null,
+        };
+        const payment = {
+            id: 'payment-1',
+            studentId: 'student-1',
+            status: PaymentStatus.PAID,
+            amount: 25,
+            currency: 'YER',
+            openingId: opening.id,
+            opening,
+            enrollment: {
+                id: 'enrollment-1',
+                studentId: 'student-1',
+                courseId: opening.courseId,
+                openingId: opening.id,
+                status: EnrollmentStatus.APPROVED,
+            },
+        };
+        let transactionCount = 0;
+        let createdData: Record<string, unknown> | undefined;
+        const tx = {
+            payment: { findFirst: async () => ({ id: payment.id }) },
+            refundRequest: {
+                findUnique: async () => null,
+                create: async ({ data }: { data: Record<string, unknown> }) => {
+                    createdData = data;
+                    return { id: 'refund-wallet-1', ...data };
+                },
+            },
+        };
+        const prisma = {
+            payment: { findFirst: async () => payment },
+            $transaction: async (run: (transaction: typeof tx) => Promise<unknown>) => {
+                transactionCount += 1;
+                return run(tx);
+            },
+            user: {
+                findUnique: async () => ({ email: 'student@example.test' }),
+                findMany: async () => [],
+            },
+        };
+        const service = new RefundsService(
+            prisma as unknown as PrismaService,
+            noSideEffects.audit,
+            noSideEffects.notifications,
+            noSideEffects.chat,
+        );
+
+        await assert.rejects(
+            () => service.create('student-1', {
+                paymentId: payment.id,
+                method: 'WALLET',
+                accountName: 'جوال',
+                accountNumber: 'رقم غير صالح',
+            }),
+            BadRequestException,
+        );
+        assert.equal(transactionCount, 0);
+
+        await service.create('student-1', {
+            paymentId: payment.id,
+            method: 'WALLET',
+            accountName: 'جوال',
+            accountNumber: '+٩٦٧ ٧٧١-٢٣٤-٥٦٧',
+        });
+
+        assert.equal(transactionCount, 1);
+        assert.equal(createdData?.method, 'WALLET');
+        assert.equal(createdData?.accountName, 'جوال');
+        assert.equal(createdData?.accountNumber, '+967 771-234-567');
+    });
+
     test('reuses a rejected request for the same payment instead of violating the unique payment link', async () => {
         let updatedData: Record<string, unknown> | undefined;
         let created = false;

@@ -118,6 +118,16 @@ export default function RefundsPage() {
             toast.error(t('refunds.need_all_fields'));
             return;
         }
+        if (method === 'WALLET') {
+            const phoneDigits = accountNumber
+                .replace(/[٠-٩]/g, (digit) => String(digit.charCodeAt(0) - 0x660))
+                .replace(/[۰-۹]/g, (digit) => String(digit.charCodeAt(0) - 0x6f0))
+                .replace(/\D/g, '');
+            if (phoneDigits.length < 7 || phoneDigits.length > 15) {
+                toast.error(t('refunds.wallet_phone_invalid'));
+                return;
+            }
+        }
         setSubmitting(true);
         try {
             await api.post('/refunds', {
@@ -219,8 +229,8 @@ export default function RefundsPage() {
                                     <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1 text-sm text-gray-600 dark:text-gray-300">
                                         <span>{t('refunds.amount')}: <strong className="text-brand-navy dark:text-white">{money(r.amount, r.currency)}</strong></span>
                                         <span>{t('refunds.method')}: <strong className="text-brand-navy dark:text-white">{r.method === 'WALLET' ? t('refunds.method_wallet') : t('refunds.method_bank')}</strong></span>
-                                        <span>{t('refunds.account_holder')}: <strong className="text-brand-navy dark:text-white">{r.accountName}</strong></span>
-                                        <span>{t('refunds.account_number')}: <strong className="text-brand-navy dark:text-white break-all">{r.accountNumber}</strong></span>
+                                        <span>{r.method === 'WALLET' ? t('refunds.wallet_name') : t('refunds.account_holder')}: <strong className="text-brand-navy dark:text-white">{r.accountName}</strong></span>
+                                        <span>{r.method === 'WALLET' ? t('refunds.wallet_phone') : t('refunds.account_number')}: <strong className="text-brand-navy dark:text-white break-all" dir="ltr">{r.accountNumber}</strong></span>
                                     </div>
                                     {r.payment?.couponCode && (
                                         <p className="mt-2 text-sm text-brand-gold-dark dark:text-brand-gold-light">
@@ -297,7 +307,11 @@ export default function RefundsPage() {
                                 <label className="block text-sm font-bold text-gray-500 dark:text-gray-300 uppercase tracking-wider mb-2">{t('refunds.method')}</label>
                                 <select
                                     value={method}
-                                    onChange={(e) => setMethod(e.target.value as Method)}
+                                    onChange={(e) => {
+                                        setMethod(e.target.value as Method);
+                                        setAccountName('');
+                                        setAccountNumber('');
+                                    }}
                                     className="w-full border border-gray-300 dark:border-white/10 rounded-xl px-4 py-3 bg-white dark:bg-brand-navy-dark font-semibold text-brand-navy dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-gold"
                                 >
                                     <option value="BANK">{t('refunds.method_bank')}</option>
@@ -305,22 +319,30 @@ export default function RefundsPage() {
                                 </select>
                             </div>
                             <div>
-                                <label className="block text-sm font-bold text-gray-500 dark:text-gray-300 uppercase tracking-wider mb-2">{t('refunds.account_holder')}</label>
+                                <label className="block text-sm font-bold text-gray-500 dark:text-gray-300 uppercase tracking-wider mb-2">
+                                    {method === 'WALLET' ? t('refunds.wallet_name') : t('refunds.account_holder')}
+                                </label>
                                 <input
                                     value={accountName}
                                     onChange={(e) => setAccountName(e.target.value)}
                                     className="w-full border border-gray-300 dark:border-white/10 rounded-xl px-4 py-3 bg-white dark:bg-brand-navy-dark font-semibold text-brand-navy dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-gold"
-                                    placeholder={t('refunds.account_holder_ph')}
+                                    placeholder={method === 'WALLET' ? t('refunds.wallet_name_ph') : t('refunds.account_holder_ph')}
+                                    maxLength={120}
                                 />
                             </div>
                             <div>
-                                <label className="block text-sm font-bold text-gray-500 dark:text-gray-300 uppercase tracking-wider mb-2">{t('refunds.account_number')}</label>
+                                <label className="block text-sm font-bold text-gray-500 dark:text-gray-300 uppercase tracking-wider mb-2">
+                                    {method === 'WALLET' ? t('refunds.wallet_phone') : t('refunds.account_number')}
+                                </label>
                                 <input
                                     value={accountNumber}
                                     onChange={(e) => setAccountNumber(e.target.value)}
                                     dir="ltr"
+                                    type={method === 'WALLET' ? 'tel' : 'text'}
+                                    inputMode={method === 'WALLET' ? 'tel' : 'text'}
+                                    maxLength={method === 'WALLET' ? 24 : 120}
                                     className="w-full border border-gray-300 dark:border-white/10 rounded-xl px-4 py-3 bg-white dark:bg-brand-navy-dark font-mono font-semibold text-brand-navy dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-gold"
-                                    placeholder={t('refunds.account_number_ph')}
+                                    placeholder={method === 'WALLET' ? t('refunds.wallet_phone_ph') : t('refunds.account_number_ph')}
                                 />
                             </div>
                             <div>

@@ -1009,8 +1009,12 @@ export default function AdminFinancePage() {
                                             <td className="p-4 font-black text-brand-gold-dark dark:text-brand-gold-light">{formatPrice(Number(r.amount), { currency: r.currency, locale })}</td>
                                             <td className="p-4">
                                                 <div className="text-sm font-bold text-gray-700 dark:text-gray-200">{r.method === 'WALLET' ? t('refunds.method_wallet') : t('refunds.method_bank')}</div>
-                                                <div className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">{r.accountName}</div>
-                                                <div className="text-xs text-gray-500 dark:text-gray-400 font-mono break-all" dir="ltr">{r.accountNumber}</div>
+                                                <div className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+                                                    {r.method === 'WALLET' ? t('refunds.wallet_name') : t('refunds.account_holder')}: {r.accountName}
+                                                </div>
+                                                <div className="text-xs text-gray-500 dark:text-gray-400 font-mono break-all" dir="ltr">
+                                                    {r.method === 'WALLET' ? t('refunds.wallet_phone') : t('refunds.account_number')}: {r.accountNumber}
+                                                </div>
                                             </td>
                                             <td className="p-4">
                                                 <Badge tone={statusTone[r.status] || 'gray'} dot>{t('statuses.' + (r.status || '').toLowerCase())}</Badge>
@@ -1054,8 +1058,8 @@ export default function AdminFinancePage() {
                                 {selectedRefund.payment?.providerRef && (
                                     <span className="break-all">{t('refunds.provider_reference')}: <strong className="text-white font-mono">{selectedRefund.payment.providerRef}</strong></span>
                                 )}
-                                <span>{t('refunds.account_holder')}: <strong className="text-white">{selectedRefund.accountName}</strong></span>
-                                <span className="break-all">{t('refunds.account_number')}: <strong className="text-white font-mono">{selectedRefund.accountNumber}</strong></span>
+                                <span>{selectedRefund.method === 'WALLET' ? t('refunds.wallet_name') : t('refunds.account_holder')}: <strong className="text-white">{selectedRefund.accountName}</strong></span>
+                                <span className="break-all">{selectedRefund.method === 'WALLET' ? t('refunds.wallet_phone') : t('refunds.account_number')}: <strong className="text-white font-mono" dir="ltr">{selectedRefund.accountNumber}</strong></span>
                             </div>
                             {selectedRefund.studentNote && (
                                 <p className="text-sm text-gray-400"><strong className="text-gray-200">{t('refunds.note')}:</strong> {selectedRefund.studentNote}</p>

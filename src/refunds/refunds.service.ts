@@ -236,9 +236,20 @@ export class RefundsService {
         }
 
         const accountName = dto.accountName.trim();
-        const accountNumber = dto.accountNumber.trim();
+        const accountNumber = dto.method === 'WALLET'
+            ? dto.accountNumber
+                .replace(/[٠-٩]/g, (digit) => String(digit.charCodeAt(0) - 0x660))
+                .replace(/[۰-۹]/g, (digit) => String(digit.charCodeAt(0) - 0x6f0))
+                .trim()
+            : dto.accountNumber.trim();
         if (accountName.length < 2 || accountNumber.length < 4) {
             throw new BadRequestException('Enter a valid account holder name and payout account number');
+        }
+        if (dto.method === 'WALLET') {
+            const phoneDigits = accountNumber.replace(/\D/g, '');
+            if (!/^[+\d\s().-]+$/.test(accountNumber) || phoneDigits.length < 7 || phoneDigits.length > 15) {
+                throw new BadRequestException('Enter a valid wallet provider name and phone number');
+            }
         }
 
         let created;

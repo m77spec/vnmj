@@ -11,13 +11,13 @@ export class CreateRefundRequestDto {
     @IsEnum(RefundMethod)
     method!: RefundMethod;
 
-    @ApiProperty({ description: 'Account holder name' })
+    @ApiProperty({ description: 'Account holder name for bank transfers, or wallet provider name for wallet refunds' })
     @IsString()
     @MinLength(2)
     @MaxLength(120)
     accountName!: string;
 
-    @ApiProperty({ description: 'Account number / IBAN / wallet number' })
+    @ApiProperty({ description: 'Account number / IBAN for bank transfers, or phone number for wallet refunds' })
     @IsString()
     @MinLength(4)
     @MaxLength(120)
