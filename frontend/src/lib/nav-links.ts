@@ -194,7 +194,7 @@ export function groupAdminNavLinks(
     const sections = [
         {
             title: t('sidebar.nav_overview'),
-            hrefs: ['/dashboard/admin', '/dashboard/admin/homepage'],
+            hrefs: ['/dashboard/admin', '/dashboard/profile', '/dashboard/admin/homepage'],
         },
         {
             title: t('sidebar.nav_learning'),
@@ -287,6 +287,7 @@ export function buildNavLinks(t: (key: string) => string): NavLink[] {
 export function buildAdminNavLinks(t: (key: string) => string): NavLink[] {
     return [
         { name: t('admin.nav_overview'), href: '/dashboard/admin', icon: LayoutDashboard, roles: ['ADMIN'] },
+        { name: t('sidebar.profile'), href: '/dashboard/profile', icon: UserRound, roles: ['ADMIN', 'COURSE_MANAGER', 'FINANCE'] },
         { name: t('sidebar.nav_homepage'), href: '/dashboard/admin/homepage', icon: PanelTop, roles: ['ADMIN'] },
         { name: t('admin.nav_courses'), href: '/dashboard/admin/courses', icon: BookOpen, roles: ['ADMIN', 'COURSE_MANAGER'] },
         { name: t('admin.nav_course_interests'), href: '/dashboard/admin/course-interests', icon: BellRing, roles: ['ADMIN', 'COURSE_MANAGER'] },
