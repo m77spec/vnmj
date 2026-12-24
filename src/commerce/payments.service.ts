@@ -4,7 +4,7 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { EmailService } from '../email/email.service';
 import { AuditService } from '../audit/audit.service';
 import { ChatService } from '../chat/chat.service';
-import { FinanceService } from '../finance/finance.service';
+import { CouponAlreadyRedeemedException, FinanceService } from '../finance/finance.service';
 import { Role, PaymentStatus, EnrollmentStatus } from '@prisma/client';
 import { claimSeat, releaseSeat, assertOpeningEligible, CapacityConflictException } from '../common/opening-seats';
 import { Prisma } from '@prisma/client';
@@ -86,7 +86,7 @@ export class PaymentsService {
     let couponCode: string | undefined = opts.couponCode?.trim().toUpperCase() || undefined;
     let couponId: string | undefined;
     if (couponCode) {
-      const result = await this.finance.validateCoupon(couponCode, opening.courseId, price);
+      const result = await this.finance.validateCoupon(couponCode, opening.courseId, price, studentId);
       amount = result.finalAmount ?? price;
       couponId = result.id;
     }
@@ -216,8 +216,11 @@ export class PaymentsService {
             // The seat claim inside the transaction rolled everything back;
             // the student paid but there is no seat. Auto-refund + notify so we
             // never hold money without an enrollment.
-            if (err instanceof CapacityConflictException) {
-              console.error(`[Stripe Webhook] Auto-refunding ${paymentId}: opening ${payment.openingId} is at capacity.`);
+            if (err instanceof CapacityConflictException || err instanceof CouponAlreadyRedeemedException) {
+              const couponAlreadyUsed = err instanceof CouponAlreadyRedeemedException;
+              console.error(couponAlreadyUsed
+                ? `[Stripe Webhook] Auto-refunding ${paymentId}: a coupon was already redeemed for student ${payment.studentId} and course ${payment.opening.courseId}.`
+                : `[Stripe Webhook] Auto-refunding ${paymentId}: opening ${payment.openingId} is at capacity.`);
               if (!payment.providerRef) {
                 throw new ConflictException('Stripe payment intent reference is missing for auto-refund');
               }
@@ -240,14 +243,21 @@ export class PaymentsService {
               await this.notifications.notify({
                 userId: payment.studentId,
                 type: 'payment.refunded',
-                titleAr: 'تم استرداد المبلغ تلقائياً',
-                titleEn: 'Payment automatically refunded',
-                bodyAr: 'وصلت دفعتك بعد امتلاء مقاعد هذه الدورة، لذا تم استرداد المبلغ تلقائياً.',
-                bodyEn: 'Your payment arrived after this course filled up, so it was automatically refunded.',
+                titleAr: couponAlreadyUsed ? 'تم استرداد الدفعة المكررة' : 'تم استرداد المبلغ تلقائياً',
+                titleEn: couponAlreadyUsed ? 'Duplicate discounted payment refunded' : 'Payment automatically refunded',
+                bodyAr: couponAlreadyUsed
+                  ? 'سبق استخدام كوبون في تسجيلك بهذه الدورة، لذلك تم استرداد الدفعة المكررة تلقائياً.'
+                  : 'وصلت دفعتك بعد امتلاء مقاعد هذه الدورة، لذا تم استرداد المبلغ تلقائياً.',
+                bodyEn: couponAlreadyUsed
+                  ? 'A coupon was already redeemed for your enrollment in this course, so this duplicate payment was automatically refunded.'
+                  : 'Your payment arrived after this course filled up, so it was automatically refunded.',
                 data: { paymentId, openingId: payment.openingId },
                 email: { to: payment.student.email },
               }).catch(() => {});
-              return { received: true, action: 'auto_refunded_capacity' };
+              return {
+                received: true,
+                action: couponAlreadyUsed ? 'auto_refunded_duplicate_coupon' : 'auto_refunded_capacity',
+              };
             }
             throw err;
           }

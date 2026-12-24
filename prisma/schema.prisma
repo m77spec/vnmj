@@ -1707,9 +1707,9 @@ model CouponCourse {
 }
 
 // Immutable record of a successful coupon use, written only when finance
-// approves the enrollment. The unique triple is what enforces "one use per
-// student per course" at the database level, and the rows double as the
-// per-course bucket for PER_COURSE caps and as the stats source.
+// approves the enrollment. The unique triple prevents reusing the same coupon;
+// FinanceService serializes redemptions per enrollment to prevent stacking
+// different coupons. Rows also back PER_COURSE caps and coupon statistics.
 model CouponRedemption {
   id        String   @id @default(uuid())
   couponId  String

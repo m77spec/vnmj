@@ -563,7 +563,7 @@ export class EnrollmentsService {
         let couponId: string | undefined;
         if (couponCode && couponCode.trim()) {
             normalizedCoupon = couponCode.trim().toUpperCase();
-            const result = await this.finance.validateCoupon(normalizedCoupon, courseId, basePrice);
+            const result = await this.finance.validateCoupon(normalizedCoupon, courseId, basePrice, studentId);
             amount = result.finalAmount ?? basePrice;
             couponId = result.id;
         }

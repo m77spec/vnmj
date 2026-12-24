@@ -52,6 +52,12 @@ interface RedeemCouponInput {
     amountOff?: number;
 }
 
+export class CouponAlreadyRedeemedException extends ConflictException {
+    constructor() {
+        super('A coupon has already been redeemed for this course enrollment');
+    }
+}
+
 @Injectable()
 export class FinanceService {
     constructor(
@@ -483,65 +489,6 @@ export class FinanceService {
         return unique;
     }
 
-    private async assertNoActiveCouponOverlap(
-        tx: Prisma.TransactionClient,
-        courseIds: string[],
-        excludeCouponId?: string,
-    ) {
-        const where: Prisma.CouponWhereInput = {
-            active: true,
-            ...(excludeCouponId ? { id: { not: excludeCouponId } } : {}),
-            ...(courseIds.length
-                ? {
-                    OR: [
-                        { courses: { none: {} } },
-                        { courses: { some: { courseId: { in: courseIds } } } },
-                    ],
-                }
-                : {}),
-        };
-        const conflictingCoupon = await tx.coupon.findFirst({ where, select: { id: true } });
-        if (conflictingCoupon) {
-            throw new ConflictException('Only one active coupon can apply to each course');
-        }
-    }
-
-    private async assertNoOtherActiveCouponForCourse(
-        client: Pick<Prisma.TransactionClient, 'coupon'>,
-        couponId: string,
-        courseId: string,
-    ) {
-        const conflictingCoupon = await client.coupon.findFirst({
-            where: {
-                id: { not: couponId },
-                active: true,
-                OR: [
-                    { courses: { none: {} } },
-                    { courses: { some: { courseId } } },
-                ],
-            },
-            select: { id: true },
-        });
-        if (conflictingCoupon) {
-            throw new ConflictException('Only one active coupon can apply to each course');
-        }
-    }
-
-    private async runCouponScopeTransaction<T>(
-        operation: (tx: Prisma.TransactionClient) => Promise<T>,
-    ): Promise<T> {
-        try {
-            return await this.prisma.$transaction(operation, {
-                isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
-            });
-        } catch (error) {
-            if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2034') {
-                throw new ConflictException('Coupon targeting changed concurrently; please review the course assignments and try again');
-            }
-            throw error;
-        }
-    }
-
     async getCoupons() {
         return this.prisma.coupon.findMany({
             include: {
@@ -609,25 +556,22 @@ export class FinanceService {
         const courseIds = await this.resolveCourseIds(dto.courseIds);
 
         const active = dto.active ?? true;
-        const coupon = await this.runCouponScopeTransaction(async (tx) => {
-            if (active) await this.assertNoActiveCouponOverlap(tx, courseIds);
-            return tx.coupon.create({
-                data: {
-                    name,
-                    code,
-                    type: dto.type,
-                    value: dto.value,
-                    maxUses: dto.maxUses ?? null,
-                    maxUsesScope,
-                    active,
-                    sourceName: dto.sourceName?.trim() || null,
-                    channel: dto.channel?.trim() || null,
-                    startsAt: dto.startsAt ? new Date(dto.startsAt) : null,
-                    expiresAt: dto.expiresAt ? new Date(dto.expiresAt) : null,
-                    courses: courseIds.length ? { create: courseIds.map((courseId) => ({ courseId })) } : undefined,
-                },
-                include: { courses: { include: { course: { select: { id: true, titleAr: true, titleEn: true } } } } },
-            });
+        const coupon = await this.prisma.coupon.create({
+            data: {
+                name,
+                code,
+                type: dto.type,
+                value: dto.value,
+                maxUses: dto.maxUses ?? null,
+                maxUsesScope,
+                active,
+                sourceName: dto.sourceName?.trim() || null,
+                channel: dto.channel?.trim() || null,
+                startsAt: dto.startsAt ? new Date(dto.startsAt) : null,
+                expiresAt: dto.expiresAt ? new Date(dto.expiresAt) : null,
+                courses: courseIds.length ? { create: courseIds.map((courseId) => ({ courseId })) } : undefined,
+            },
+            include: { courses: { include: { course: { select: { id: true, titleAr: true, titleEn: true } } } } },
         });
 
         await this.audit.logAction('Created coupon ' + coupon.code, undefined, undefined);
@@ -680,20 +624,10 @@ export class FinanceService {
             data.courses = { set: [], ...(courseIds?.length ? { create: courseIds.map((courseId) => ({ courseId })) } : {}) };
         }
 
-        const coupon = await this.runCouponScopeTransaction(async (tx) => {
-            const current = await tx.coupon.findUnique({
-                where: { id },
-                include: { courses: { select: { courseId: true } } },
-            });
-            if (!current) throw new NotFoundException('Coupon not found');
-            const effectiveCourseIds = courseIds ?? current.courses.map((course) => course.courseId);
-            const active = dto.active ?? current.active;
-            if (active) await this.assertNoActiveCouponOverlap(tx, effectiveCourseIds, id);
-            return tx.coupon.update({
-                where: { id },
-                data,
-                include: { courses: { include: { course: { select: { id: true, titleAr: true, titleEn: true } } } } },
-            });
+        const coupon = await this.prisma.coupon.update({
+            where: { id },
+            data,
+            include: { courses: { include: { course: { select: { id: true, titleAr: true, titleEn: true } } } } },
         });
         await this.audit.logAction('Updated coupon ' + coupon.code, undefined, undefined);
         return coupon;
@@ -716,7 +650,7 @@ export class FinanceService {
         return { ok: true };
     }
 
-    async validateCoupon(code: string, courseId?: string, price?: number) {
+    async validateCoupon(code: string, courseId?: string, price?: number, studentId?: string) {
         if (!code || !code.trim()) throw new BadRequestException('Coupon code is required');
         const coupon = await this.prisma.coupon.findUnique({
             where: { code: this.normalizeCode(code) },
@@ -725,7 +659,13 @@ export class FinanceService {
         if (!coupon) throw new NotFoundException('Invalid coupon code');
         this.assertWindowOpen(coupon);
         this.assertCourseScope(coupon, courseId);
-        if (courseId) await this.assertNoOtherActiveCouponForCourse(this.prisma, coupon.id, courseId);
+        if (studentId && courseId) {
+            const priorRedemption = await this.prisma.couponRedemption.findFirst({
+                where: { studentId, courseId },
+                select: { id: true },
+            });
+            if (priorRedemption) throw new CouponAlreadyRedeemedException();
+        }
 
         if (coupon.maxUses !== null) {
             if (coupon.maxUsesScope === CouponMaxScope.TOTAL) {
@@ -774,7 +714,22 @@ export class FinanceService {
         if (!coupon) throw new NotFoundException('Coupon not found');
         this.assertWindowOpen(coupon);
         this.assertCourseScope(coupon, opts.courseId);
-        await this.assertNoOtherActiveCouponForCourse(tx, coupon.id, opts.courseId);
+
+        // Serialize all coupon redemptions for this enrollment, including
+        // different coupon IDs submitted through separate payments.
+        const enrollment = await tx.$queryRaw<Array<{ id: string }>>`
+            SELECT "id" FROM "Enrollment"
+            WHERE "studentId" = ${opts.studentId} AND "courseId" = ${opts.courseId}
+            FOR UPDATE
+        `;
+        if (enrollment.length === 0) {
+            throw new ConflictException('Enrollment must exist before redeeming a coupon');
+        }
+        const priorRedemption = await tx.couponRedemption.findFirst({
+            where: { studentId: opts.studentId, courseId: opts.courseId },
+            select: { id: true },
+        });
+        if (priorRedemption) throw new CouponAlreadyRedeemedException();
 
         // Serialise concurrent redemptions of this coupon.
         await tx.$queryRaw`SELECT "id" FROM "Coupon" WHERE "id" = ${coupon.id} FOR UPDATE`;
@@ -811,7 +766,7 @@ export class FinanceService {
             });
         } catch (err) {
             if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
-                throw new ConflictException('This student has already used this coupon for this course');
+                throw new CouponAlreadyRedeemedException();
             }
             throw err;
         }
