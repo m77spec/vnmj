@@ -203,7 +203,7 @@ export default function AdminCoursesPage() {
                                             <span className="inline-flex items-center gap-1.5 font-bold"><Users size={14} className="text-gray-500 dark:text-gray-400" /> {totalEnrollments(c)}</span>
                                         </td>
                                         <td className="p-4 text-right whitespace-nowrap">
-                                            <Link href={`/courses/${c.id}`}>
+                                            <Link href={`/courses/${c.id}?preview=true`}>
                                                 <button className="admin-action-btn text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-white/10 tooltip" title={t('admin.view_course')}>
                                                     <ArrowUpRight size={18} />
                                                 </button>

@@ -143,6 +143,7 @@ export default function CourseDetailsPage({ initialCourse }: { initialCourse?: C
     const { id } = useParams();
     const router = useRouter();
     const searchParams = useSearchParams();
+    const isPreview = searchParams.get('preview') === 'true';
     const { user } = useAuth();
     const { t, locale, pick } = useI18n();
     const { dark } = useTheme();
@@ -164,8 +165,8 @@ export default function CourseDetailsPage({ initialCourse }: { initialCourse?: C
     // Same reasoning for the filled gold pill, which carries Arabic course
     // duration ("20 يوم") rather than a Latin code.
     const pillCaption = locale === 'ar' ? 'font-black text-xs' : 'font-black text-xs uppercase tracking-wider';
-    const [course, setCourse] = useState<Course | null>(initialCourse ?? null);
-    const [loading, setLoading] = useState(!initialCourse);
+    const [course, setCourse] = useState<Course | null>(isPreview ? null : initialCourse ?? null);
+    const [loading, setLoading] = useState(isPreview || !initialCourse);
     const [openFaq, setOpenFaq] = useState<number | null>(null);
     const [selectedOpening, setSelectedOpening] = useState<Opening | null>(null);
     const [showLoginPrompt, setShowLoginPrompt] = useState(false);
@@ -291,7 +292,7 @@ export default function CourseDetailsPage({ initialCourse }: { initialCourse?: C
         // of the page. That is why an approved student sitting in a closed
         // batch never saw the chat tab at all.
         const hasAnonymousCopy = !!initialCourse;
-        if (!user && hasAnonymousCopy) {
+        if (!isPreview && !user && hasAnonymousCopy) {
             // `loading` already started as `!initialCourse`, so the guest path
             // needs no state write here. Leaving the server copy on screen also
             // avoids a spinner flash for a signed-in viewer whose own copy is
@@ -304,8 +305,18 @@ export default function CourseDetailsPage({ initialCourse }: { initialCourse?: C
         let cancelled = false;
         const fetchCourse = async () => {
             try {
-                const res = await api.get(`/courses/${id}`);
-                if (!cancelled) setCourse(res.data as Course);
+                const res = await api.get(`/courses/${id}`, {
+                    params: isPreview ? { includeUnpublished: 'true' } : undefined,
+                });
+                if (!cancelled) {
+                    const loadedCourse = res.data as Course;
+                    setCourse(isPreview ? {
+                        ...loadedCourse,
+                        openings: loadedCourse.openings?.map((openingItem) => (
+                            openingItem.status === 'DRAFT' ? { ...openingItem, status: 'OPEN' } : openingItem
+                        )),
+                    } : loadedCourse);
+                }
             } catch {
                 if (!cancelled) toast.error(t('courseDetail.failed_load'));
             } finally {
@@ -314,10 +325,10 @@ export default function CourseDetailsPage({ initialCourse }: { initialCourse?: C
         };
         fetchCourse();
         return () => { cancelled = true; };
-    }, [id, t, user, initialCourse]);
+    }, [id, t, user, initialCourse, isPreview]);
 
     useEffect(() => {
-        if (!course || lastViewedCourse.current === course.id) return;
+        if (isPreview || !course || lastViewedCourse.current === course.id) return;
         lastViewedCourse.current = course.id;
         const opening = course.openings?.find((item) => item.status === 'OPEN') ?? course.openings?.[0];
         trackEvent('view_item', {
@@ -328,11 +339,11 @@ export default function CourseDetailsPage({ initialCourse }: { initialCourse?: C
                 ...(course.categoryEn ? { item_category: course.categoryEn } : {}),
             }],
         });
-    }, [course, pick]);
+    }, [course, isPreview, pick]);
 
     useEffect(() => {
         const intent = searchParams.get('intent');
-        if (!user || !course || (intent !== 'enroll' && intent !== 'reserve')) return;
+        if (isPreview || !user || !course || (intent !== 'enroll' && intent !== 'reserve')) return;
 
         const openingId = searchParams.get('openingId');
         const intentKey = `${intent}:${openingId ?? ''}`;
@@ -365,9 +376,10 @@ export default function CourseDetailsPage({ initialCourse }: { initialCourse?: C
         }
 
         startTransition(() => setSelectedOpening(target));
-    }, [course, id, router, searchParams, t, user]);
+    }, [course, id, isPreview, router, searchParams, t, user]);
 
     const handleEnrollSubmit = async () => {
+        if (isPreview) return;
         if (!selectedOpening) return;
         if (!gatewayId) {
             toast.error(t('payment.select_method_first'));
@@ -424,6 +436,7 @@ export default function CourseDetailsPage({ initialCourse }: { initialCourse?: C
     };
 
     const applyCoupon = async () => {
+        if (isPreview) return;
         if (!selectedOpening || !couponCode.trim()) return;
         setCouponChecking(true);
         try {
@@ -447,6 +460,7 @@ export default function CourseDetailsPage({ initialCourse }: { initialCourse?: C
     };
 
     const handleEnrollClick = (target: Opening) => {
+        if (isPreview) return;
         trackEvent('begin_checkout', {
             currency: target.currency || 'YER',
             value: Number(target.price),
@@ -494,6 +508,7 @@ export default function CourseDetailsPage({ initialCourse }: { initialCourse?: C
     };
 
     const handleReserveClick = async () => {
+        if (isPreview) return;
         if (!user) {
             toast.error(t('courseDetail.login_to_reserve'));
             setLoginRedirectTo(`/courses/${id}?intent=reserve`);
@@ -525,6 +540,14 @@ export default function CourseDetailsPage({ initialCourse }: { initialCourse?: C
 
     return (
         <div dir={locale === 'ar' ? 'rtl' : 'ltr'} className={`min-h-screen overflow-x-hidden ${dark ? 'bg-surface-sunken' : 'bg-brand-white'} pb-20`}>
+            {isPreview && (
+                <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 bg-amber-100 px-4 py-3 text-center text-sm font-bold text-amber-950 dark:bg-amber-400/15 dark:text-amber-100">
+                    <span>{locale === 'ar' ? 'معاينة قبل النشر — المحتوى غير منشور، والتسجيل والحجز معطلان.' : 'Pre-publication preview — this course is unpublished; enrollment and reservations are disabled.'}</span>
+                    <Link href="/dashboard/admin/courses" className="underline underline-offset-2">
+                        {locale === 'ar' ? 'العودة لإدارة الدورات' : 'Back to course management'}
+                    </Link>
+                </div>
+            )}
             <style>{`
                 html { scroll-behavior: smooth; }
                 @keyframes fadeInUp {
@@ -717,7 +740,18 @@ export default function CourseDetailsPage({ initialCourse }: { initialCourse?: C
 
                         {/* Enrollment status replaces the CTA once the student has a record. */}
                         <div className="flex w-full flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-3">
-                            {access?.enrollmentStatus ? (
+                            {isPreview ? (
+                                <button
+                                    type="button"
+                                    disabled
+                                    className="w-full sm:w-auto justify-center bg-gradient-to-r from-brand-gold to-brand-gold-dark text-ink-on-gold flex items-center gap-3 font-black py-4 px-5 sm:px-8 rounded-2xl shadow-xl shadow-brand-gold/25 opacity-75 cursor-not-allowed"
+                                >
+                                    <BookOpen size={20} />
+                                    {opening
+                                        ? `${locale === 'ar' ? 'معاينة فقط — ' : 'Preview only — '}${Number(opening.price) === 0 ? t('course.free') : formatPrice(opening.price, { currency: opening.currency, locale })}`
+                                        : locale === 'ar' ? 'التسجيل غير متاح في المعاينة' : 'Enrollment unavailable in preview'}
+                                </button>
+                            ) : access?.enrollmentStatus ? (
                                 <>
                                     <div
                                         role="status"
@@ -1129,7 +1163,7 @@ export default function CourseDetailsPage({ initialCourse }: { initialCourse?: C
             />
 
             {/* Enrollment Modal with Receipt Upload */}
-            {selectedOpening && (
+            {!isPreview && selectedOpening && (
                 <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-3 sm:p-4">
                     <div className={`rounded-3xl w-full max-w-lg p-5 sm:p-8 shadow-2xl transform transition-all max-h-[90vh] overflow-y-auto ${dark ? 'bg-surface border border-line' : 'bg-surface-raised border border-line'}`}>
                         <h2 className={`text-xl sm:text-2xl font-black mb-2 break-words text-ink`}>

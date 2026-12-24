@@ -7,6 +7,7 @@ export const dynamic = 'force-dynamic';
 
 type Props = {
     params: Promise<{ id: string }>;
+    searchParams: Promise<{ preview?: string | string[] }>;
 };
 
 async function getCourse(id: string): Promise<Course | null> {
@@ -34,9 +35,11 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     };
 }
 
-export default async function CoursePage({ params }: Props) {
+export default async function CoursePage({ params, searchParams }: Props) {
     const { id } = await params;
-    const course = await getCourse(id);
+    const { preview } = await searchParams;
+    const isPreview = preview === 'true';
+    const course = isPreview ? null : await getCourse(id);
 
     const jsonLd = course
         ? {
@@ -83,7 +86,7 @@ export default async function CoursePage({ params }: Props) {
             {jsonLd && (
                 <JsonLd data={jsonLd} />
             )}
-            <CourseDetails initialCourse={course} />
+            <CourseDetails key={isPreview ? 'preview' : 'published'} initialCourse={course} />
         </>
     );
 }
