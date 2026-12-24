@@ -48,3 +48,10 @@ export class AdminEnrollDto {
     @IsString()
     openingId?: string;
 }
+
+export class AssignLegacyEnrollmentOpeningDto {
+    @ApiProperty({ description: 'Opening (batch) to assign to an approved legacy enrollment' })
+    @IsString()
+    @MinLength(1)
+    openingId!: string;
+}

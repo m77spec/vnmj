@@ -1,6 +1,6 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BadRequestException, ConflictException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
 import { EnrollmentStatus, PaymentStatus, RefundStatus, Role } from '@prisma/client';
 import { RefundsService } from '../src/refunds/refunds.service';
 import { PrismaService } from '../src/prisma/prisma.service';
@@ -527,6 +527,7 @@ describe('refund processing', () => {
 
     test('completion atomically marks payment and enrollment only after manual payout confirmation', async () => {
         const calls: string[] = [];
+        let requestUpdateData: Record<string, unknown> | undefined;
         const completed = { id: 'refund-1', status: RefundStatus.APPROVED };
         const tx = {
             payment: {
@@ -542,8 +543,9 @@ describe('refund processing', () => {
                 },
             },
             refundRequest: {
-                updateMany: async () => {
+                updateMany: async (args: any) => {
                     calls.push('request');
+                    requestUpdateData = args.data;
                     return { count: 1 };
                 },
                 findUnique: async () => completed,
@@ -577,10 +579,38 @@ describe('refund processing', () => {
             } as unknown as ChatService,
         );
 
-        const result = await service.complete('refund-1', 'finance-1', Role.FINANCE, { payoutReference: ' bank-ref-1 ' });
+        const result = await service.complete(
+            'refund-1',
+            'finance-1',
+            Role.FINANCE,
+            { payoutReference: ' bank-ref-1 ' },
+            '/uploads/private/refund-payout-proofs/proof.jpg',
+        );
 
         assert.equal(result?.status, RefundStatus.APPROVED);
+        assert.equal(requestUpdateData?.payoutReference, 'bank-ref-1');
+        assert.equal(requestUpdateData?.payoutProofFileUrl, '/uploads/private/refund-payout-proofs/proof.jpg');
         assert.deepEqual(calls, ['payment', 'enrollment', 'seat', 'request']);
+    });
+
+    test('students cannot access payout proof even when a proof is attached', async () => {
+        const service = new RefundsService(
+            {
+                refundRequest: {
+                    findUnique: async () => ({
+                        payoutProofFileUrl: '/uploads/private/refund-payout-proofs/proof.jpg',
+                    }),
+                },
+            } as unknown as PrismaService,
+            noSideEffects.audit,
+            noSideEffects.notifications,
+            noSideEffects.chat,
+        );
+
+        await assert.rejects(
+            () => service.getPayoutProofPath('refund-1', Role.STUDENT),
+            ForbiddenException,
+        );
     });
 
     test('does not complete a request if its payment is no longer paid', async () => {

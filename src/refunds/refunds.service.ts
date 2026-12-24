@@ -13,6 +13,7 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { ChatService } from '../chat/chat.service';
 import { releaseSeat } from '../common/opening-seats';
 import { getFrontendUrl } from '../common/frontend-url';
+import { resolvePrivateUpload } from '../common/private-uploads';
 import { CompleteRefundRequestDto, CreateRefundRequestDto, ReviewRefundRequestDto } from './dto/refund.dto';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -188,11 +189,12 @@ export class RefundsService {
     }
 
     async listMine(studentId: string) {
-        return this.prisma.refundRequest.findMany({
+        const requests = await this.prisma.refundRequest.findMany({
             where: { studentId },
             include: REFUND_STUDENT_INCLUDE,
             orderBy: { createdAt: 'desc' },
         });
+        return requests.map(({ payoutProofFileUrl: _payoutProofFileUrl, ...request }) => request);
     }
 
     async listAll(status?: string) {
@@ -433,6 +435,7 @@ export class RefundsService {
         actorId: string,
         role: Role,
         dto: CompleteRefundRequestDto,
+        payoutProofFileUrl?: string,
     ) {
         this.assertFinanceRole(role);
         const payoutReference = dto.payoutReference?.trim() || null;
@@ -442,6 +445,9 @@ export class RefundsService {
         });
         if (!request) throw new NotFoundException('Refund request not found');
         if (request.status === RefundStatus.APPROVED) {
+            if (payoutProofFileUrl) {
+                throw new ConflictException('This refund request has already been completed');
+            }
             return this.prisma.refundRequest.findUnique({
                 where: { id },
                 include: REFUND_INCLUDE,
@@ -483,6 +489,7 @@ export class RefundsService {
                     completedAt,
                     completedById: actorId,
                     payoutReference,
+                    payoutProofFileUrl: payoutProofFileUrl ?? null,
                 },
             });
             if (requestUpdate.count !== 1) {
@@ -521,6 +528,17 @@ export class RefundsService {
             }
         }
         return result;
+    }
+
+    async getPayoutProofPath(id: string, role: Role) {
+        this.assertFinanceRole(role);
+        const request = await this.prisma.refundRequest.findUnique({
+            where: { id },
+            select: { payoutProofFileUrl: true },
+        });
+        if (!request) throw new NotFoundException('Refund request not found');
+        if (!request.payoutProofFileUrl) throw new NotFoundException('No payout proof on file');
+        return resolvePrivateUpload(request.payoutProofFileUrl, ['refund-payout-proofs']);
     }
 
     private assertFinanceRole(role: Role) {

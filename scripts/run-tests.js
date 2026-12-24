@@ -9,7 +9,7 @@ const testFiles = readdirSync('tests')
 
 const result = spawnSync(
     process.execPath,
-    ['--test', '--require', 'ts-node/register', ...testFiles],
+    ['--test', '--test-concurrency=1', '--require', 'ts-node/register', ...testFiles],
     {
         env: {
             ...process.env,

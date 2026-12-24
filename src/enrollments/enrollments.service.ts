@@ -454,6 +454,67 @@ export class EnrollmentsService {
         return { opening, ...this.shapeRoster(enrollments) };
     }
 
+    /**
+     * Attach a previously approved course-level enrollment to the batch
+     * verified by staff. Ambiguous legacy rows are never assigned implicitly.
+     */
+    async assignLegacyEnrollmentOpening(
+        enrollmentId: string,
+        openingId: string,
+        actorId: string,
+        ipAddress?: string,
+    ) {
+        const enrollment = await this.prisma.enrollment.findUnique({
+            where: { id: enrollmentId },
+            select: { id: true, studentId: true, courseId: true, openingId: true, status: true },
+        });
+        if (!enrollment) throw new NotFoundException('Enrollment not found');
+        if (enrollment.status !== EnrollmentStatus.APPROVED || enrollment.openingId !== null) {
+            throw new ConflictException('Only approved legacy enrollments without an opening can be assigned');
+        }
+
+        const opening = await this.prisma.courseOpening.findUnique({
+            where: { id: openingId },
+            select: { id: true, courseId: true },
+        });
+        if (!opening || opening.courseId !== enrollment.courseId) {
+            throw new BadRequestException('Opening does not belong to the enrollment course');
+        }
+
+        const updated = await this.prisma.$transaction(async (tx) => {
+            const result = await tx.enrollment.updateMany({
+                where: {
+                    id: enrollmentId,
+                    status: EnrollmentStatus.APPROVED,
+                    openingId: null,
+                },
+                data: { openingId },
+            });
+            if (result.count !== 1) {
+                throw new ConflictException('Enrollment was assigned by another request');
+            }
+            await claimSeat(tx, openingId);
+            return tx.enrollment.findUniqueOrThrow({ where: { id: enrollmentId } });
+        });
+
+        await this.audit.logAction(
+            `Assigned legacy enrollment ${enrollmentId} to opening ${openingId}`,
+            ipAddress,
+            actorId,
+        );
+
+        try {
+            const room = await this.chatService.getOrCreateRoomForOpening(openingId);
+            await this.chatService.syncRoomMembers(room.id);
+        } catch (error) {
+            this.logger.warn(
+                `Could not sync chat membership after assigning enrollment ${enrollmentId}: ${(error as Error).message}`,
+            );
+        }
+
+        return updated;
+    }
+
     /** Collapses payment attempts and tallies the status breakdown. */
     private shapeRoster(enrollments: Prisma.EnrollmentGetPayload<{ select: typeof ROSTER_SELECT }>[]) {
         const counts = Object.fromEntries(

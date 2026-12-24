@@ -36,8 +36,18 @@ export class LiveSessionsService {
         private readonly audit: AuditService,
     ) { }
 
+    private assertCanManageOpening(openingId: string, actorId: string, actorRole: Role) {
+        return this.courses.assertCanManageOpening(
+            openingId,
+            actorId,
+            actorRole,
+            'canManageSessions',
+            true,
+        );
+    }
+
     async listForStaff(openingId: string, actorId: string, actorRole: any) {
-        await this.courses.assertCanManageOpening(openingId, actorId, actorRole, 'canManageSessions');
+        await this.assertCanManageOpening(openingId, actorId, actorRole);
         return this.prisma.liveSession.findMany({
             where: { openingId },
             orderBy: { scheduledAt: 'asc' },
@@ -46,7 +56,7 @@ export class LiveSessionsService {
     }
 
     async create(openingId: string, dto: CreateLiveSessionDto, actorId: string, actorRole: any) {
-        const opening = await this.courses.assertCanManageOpening(openingId, actorId, actorRole, 'canManageSessions');
+        const opening = await this.assertCanManageOpening(openingId, actorId, actorRole);
         await this.assertCourseIsLive(opening.courseId);
         this.assertInstructorCanEditSchedule(opening, actorRole);
 
@@ -80,7 +90,7 @@ export class LiveSessionsService {
         actorId: string,
         actorRole: any,
     ) {
-        const opening = await this.courses.assertCanManageOpening(openingId, actorId, actorRole, 'canManageSessions');
+        const opening = await this.assertCanManageOpening(openingId, actorId, actorRole);
         this.assertInstructorCanEditSchedule(opening, actorRole);
         const existing = await this.assertBelongsToOpening(sessionId, openingId);
 
@@ -102,7 +112,7 @@ export class LiveSessionsService {
     }
 
     async remove(openingId: string, sessionId: string, actorId: string, actorRole: any) {
-        const opening = await this.courses.assertCanManageOpening(openingId, actorId, actorRole, 'canManageSessions');
+        const opening = await this.assertCanManageOpening(openingId, actorId, actorRole);
         this.assertInstructorCanEditSchedule(opening, actorRole);
         const existing = await this.assertBelongsToOpening(sessionId, openingId);
 
@@ -112,7 +122,7 @@ export class LiveSessionsService {
     }
 
     async listAttendance(openingId: string, sessionId: string, actorId: string, actorRole: Role) {
-        await this.courses.assertCanManageOpening(openingId, actorId, actorRole, 'canManageSessions');
+        await this.assertCanManageOpening(openingId, actorId, actorRole);
         await this.assertBelongsToOpening(sessionId, openingId);
         const enrollments = await this.prisma.enrollment.findMany({
             where: { openingId, status: 'APPROVED' },
@@ -152,7 +162,7 @@ export class LiveSessionsService {
         actorId: string,
         actorRole: Role,
     ) {
-        await this.courses.assertCanManageOpening(openingId, actorId, actorRole, 'canManageSessions');
+        await this.assertCanManageOpening(openingId, actorId, actorRole);
         await this.assertBelongsToOpening(sessionId, openingId);
 
         const enrollmentIds = records.map((record) => record.enrollmentId);

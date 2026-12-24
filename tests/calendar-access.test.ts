@@ -14,6 +14,9 @@ function makeService(opening: any, approved = false) {
         },
         calendarEvent: {
             findMany: async () => [{ id: 'event-1', titleAr: 'جلسة', openingId: 'opening-1' }],
+            create: async ({ data }: any) => ({ id: 'event-2', ...data }),
+            findUnique: async () => ({ id: 'event-1', openingId: 'opening-1' }),
+            delete: async ({ where }: any) => ({ id: where.id }),
         },
     };
     return new CalendarService(prisma, { logAction: async () => undefined } as any);
@@ -39,6 +42,35 @@ describe('calendar opening authorization', () => {
         await assert.rejects(
             () => service.listEventsForOpening('opening-1', 'stranger', Role.INSTRUCTOR),
             ForbiddenException,
+        );
+    });
+
+    test('the course owner can create a calendar event for the opening', async () => {
+        const service = makeService({
+            id: 'opening-1',
+            instructorId: 'batch-instructor',
+            course: { instructorId: 'course-owner' },
+        });
+        const event = await service.createEvent('opening-1', {
+            titleAr: 'موعد',
+            titleEn: 'Event',
+            startsAt: '2026-10-07T19:00:00.000Z',
+            endsAt: '2026-10-07T20:00:00.000Z',
+        }, 'course-owner', Role.INSTRUCTOR);
+
+        assert.equal(event.openingId, 'opening-1');
+    });
+
+    test('the course owner can delete a calendar event for the opening', async () => {
+        const service = makeService({
+            id: 'opening-1',
+            instructorId: 'batch-instructor',
+            course: { instructorId: 'course-owner' },
+        });
+
+        assert.deepEqual(
+            await service.deleteEvent('event-1', 'course-owner', Role.INSTRUCTOR),
+            { ok: true },
         );
     });
 

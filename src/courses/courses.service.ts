@@ -1031,6 +1031,7 @@ export class CoursesService {
         actorId: string,
         actorRole: Role,
         permission?: OpeningPermission | OpeningPermission[],
+        allowCourseInstructor = false,
     ) {
         const opening = await this.prisma.courseOpening.findUnique({
             where: { id: openingId },
@@ -1038,11 +1039,18 @@ export class CoursesService {
                 instructorGrants: {
                     where: { instructorId: actorId },
                 },
+                ...(allowCourseInstructor ? { course: { select: { instructorId: true } } } : {}),
             },
         });
         if (!opening || opening.archivedAt) throw new NotFoundException('Opening not found');
         if (actorRole === Role.ADMIN || actorRole === Role.COURSE_MANAGER) return opening;
         if (actorRole === Role.INSTRUCTOR && opening.instructorId === actorId) return opening;
+        if (
+            allowCourseInstructor &&
+            actorRole === Role.INSTRUCTOR &&
+            'course' in opening &&
+            opening.course.instructorId === actorId
+        ) return opening;
         const grant = opening.instructorGrants?.[0];
         const requested = permission
             ? Array.isArray(permission) ? permission : [permission]

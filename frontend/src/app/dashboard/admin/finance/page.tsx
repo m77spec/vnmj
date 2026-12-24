@@ -98,6 +98,7 @@ interface RefundRequest {
     reviewedAt?: string | null;
     completedAt?: string | null;
     payoutReference?: string | null;
+    payoutProofFileUrl?: string | null;
     createdAt: string;
     student?: { email: string } | null;
     course?: { titleAr?: string | null; titleEn?: string | null } | null;
@@ -160,6 +161,10 @@ export default function AdminFinancePage() {
     const [refundReceiptUrl, setRefundReceiptUrl] = useState<string | null>(null);
     const [refundReceiptLoading, setRefundReceiptLoading] = useState(false);
     const [refundReceiptError, setRefundReceiptError] = useState<string | null>(null);
+    const [refundProofUrl, setRefundProofUrl] = useState<string | null>(null);
+    const [refundProofFile, setRefundProofFile] = useState<File | null>(null);
+    const [refundProofLoading, setRefundProofLoading] = useState(false);
+    const [refundProofError, setRefundProofError] = useState<string | null>(null);
     const [downloadingPaymentReceiptId, setDownloadingPaymentReceiptId] = useState<string | null>(null);
     const [resendingPaymentReceiptId, setResendingPaymentReceiptId] = useState<string | null>(null);
 
@@ -332,12 +337,17 @@ export default function AdminFinancePage() {
     };
 
     const openRefund = async (r: RefundRequest, reject = false) => {
+        if (refundReceiptUrl?.startsWith('blob:')) URL.revokeObjectURL(refundReceiptUrl);
+        if (refundProofUrl?.startsWith('blob:')) URL.revokeObjectURL(refundProofUrl);
         setSelectedRefund(r);
         setRefundRejecting(reject);
         setRefundReason('');
         setRefundPayoutReference('');
         setRefundReceiptUrl(null);
         setRefundReceiptError(null);
+        setRefundProofUrl(null);
+        setRefundProofFile(null);
+        setRefundProofError(null);
         const enrollmentId = r.payment?.enrollmentId;
         if (enrollmentId && r.payment?.receiptFileUrl) {
             setRefundReceiptLoading(true);
@@ -350,16 +360,31 @@ export default function AdminFinancePage() {
                 setRefundReceiptLoading(false);
             }
         }
+        if (r.payoutProofFileUrl) {
+            setRefundProofLoading(true);
+            try {
+                const { url } = await fetchProtectedFile(`/refunds/${encodeURIComponent(r.id)}/payout-proof`);
+                setRefundProofUrl(url);
+            } catch (err) {
+                setRefundProofError(getErrorMessage(err) || t('refunds.proof_load_failed'));
+            } finally {
+                setRefundProofLoading(false);
+            }
+        }
     };
 
     const closeRefund = () => {
         if (refundReceiptUrl && refundReceiptUrl.startsWith('blob:')) URL.revokeObjectURL(refundReceiptUrl);
+        if (refundProofUrl && refundProofUrl.startsWith('blob:')) URL.revokeObjectURL(refundProofUrl);
         setSelectedRefund(null);
         setRefundRejecting(false);
         setRefundReason('');
         setRefundPayoutReference('');
         setRefundReceiptUrl(null);
         setRefundReceiptError(null);
+        setRefundProofUrl(null);
+        setRefundProofFile(null);
+        setRefundProofError(null);
     };
 
     const reviewRefund = async (status: 'APPROVED' | 'REJECTED') => {
@@ -388,9 +413,18 @@ export default function AdminFinancePage() {
         if (!selectedRefund) return;
         setRefundProcessing(true);
         try {
-            await api.post(`/refunds/${selectedRefund.id}/complete`, {
-                payoutReference: refundPayoutReference.trim() || undefined,
-            });
+            if (refundProofFile) {
+                const formData = new FormData();
+                if (refundPayoutReference.trim()) formData.append('payoutReference', refundPayoutReference.trim());
+                formData.append('payoutProof', refundProofFile);
+                await api.post(`/refunds/${selectedRefund.id}/complete`, formData, {
+                    headers: { 'Content-Type': 'multipart/form-data' },
+                });
+            } else {
+                await api.post(`/refunds/${selectedRefund.id}/complete`, {
+                    payoutReference: refundPayoutReference.trim() || undefined,
+                });
+            }
             toast.success(t('refunds.completed_msg'));
             closeRefund();
             refetchRefunds();
@@ -1102,6 +1136,25 @@ export default function AdminFinancePage() {
                                     <p className="text-sm text-gray-500">{refundReceiptError || t('finance.no_receipt')}</p>
                                 )}
                             </div>
+                            {selectedRefund.payoutProofFileUrl && (
+                                <div>
+                                    <label className="block text-sm font-bold text-gray-300 uppercase tracking-wider mb-2">{t('refunds.payout_proof')}</label>
+                                    {refundProofLoading ? (
+                                        <div className="text-gray-500 font-semibold">{t('refunds.proof_loading')}</div>
+                                    ) : refundProofUrl ? (
+                                        <Image
+                                            src={refundProofUrl}
+                                            alt={t('refunds.payout_proof')}
+                                            width={1000}
+                                            height={800}
+                                            unoptimized
+                                            className="max-h-[480px] max-w-full rounded-xl border border-white/10 object-contain"
+                                        />
+                                    ) : (
+                                        <p className="text-sm text-gray-500">{refundProofError || t('refunds.proof_load_failed')}</p>
+                                    )}
+                                </div>
+                            )}
                         </div>
                         {refundRejecting ? (
                             <div className="p-6 border-t border-white/10 bg-brand-navy">
@@ -1126,6 +1179,36 @@ export default function AdminFinancePage() {
                                         placeholder={t('refunds.payout_reference_ph')}
                                     />
                                 </div>
+                                {!selectedRefund.payoutProofFileUrl && (
+                                    <div>
+                                        <label htmlFor="refund-payout-proof" className="block text-sm font-bold text-gray-300 mb-2">{t('refunds.payout_proof')}</label>
+                                        <input
+                                            id="refund-payout-proof"
+                                            type="file"
+                                            accept="image/jpeg,image/png,image/webp"
+                                            onChange={(event) => {
+                                                const file = event.target.files?.[0] ?? null;
+                                                if (refundProofUrl?.startsWith('blob:')) URL.revokeObjectURL(refundProofUrl);
+                                                setRefundProofUrl(file ? URL.createObjectURL(file) : null);
+                                                setRefundProofFile(file);
+                                                setRefundProofError(null);
+                                            }}
+                                            disabled={refundProcessing}
+                                            className="block w-full text-sm text-gray-300 file:me-3 file:rounded-lg file:border-0 file:bg-white/10 file:px-3 file:py-2 file:font-bold file:text-white hover:file:bg-white/15"
+                                        />
+                                        <p className="mt-1 text-xs text-gray-500">{t('refunds.payout_proof_help')}</p>
+                                        {refundProofUrl && refundProofFile && (
+                                            <Image
+                                                src={refundProofUrl}
+                                                alt={t('refunds.payout_proof')}
+                                                width={1000}
+                                                height={800}
+                                                unoptimized
+                                                className="mt-3 max-h-[360px] max-w-full rounded-xl border border-white/10 object-contain"
+                                            />
+                                        )}
+                                    </div>
+                                )}
                                 <button onClick={completeRefund} disabled={refundProcessing} className="w-full bg-gradient-to-r from-brand-gold to-brand-gold-dark hover:opacity-90 text-black font-black py-4 rounded-xl shadow-md shadow-brand-gold/25 disabled:opacity-50 transition flex items-center justify-center gap-2">
                                     <Check size={20} /> {refundProcessing ? t('common.processing') : t('refunds.confirm_transfer')}
                                 </button>

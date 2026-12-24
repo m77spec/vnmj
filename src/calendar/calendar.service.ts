@@ -7,10 +7,30 @@ import { Role } from '@prisma/client';
 export class CalendarService {
     constructor(private prisma: PrismaService, private audit: AuditService) {}
 
+    private async getOpeningForStaff(openingId: string, userId: string, userRole: Role) {
+        const opening = await this.prisma.courseOpening.findUnique({
+            where: { id: openingId },
+            select: {
+                id: true,
+                instructorId: true,
+                archivedAt: true,
+                course: { select: { instructorId: true } },
+            },
+        });
+        if (!opening || opening.archivedAt) throw new NotFoundException('Opening not found');
+        if (
+            userRole !== Role.ADMIN &&
+            userRole !== Role.COURSE_MANAGER &&
+            (userRole !== Role.INSTRUCTOR ||
+                (opening.instructorId !== userId && opening.course.instructorId !== userId))
+        ) {
+            throw new ForbiddenException('You do not manage this opening');
+        }
+        return opening;
+    }
+
     async createEvent(openingId: string, dto: { titleAr: string; titleEn: string; descriptionAr?: string; descriptionEn?: string; startsAt: string; endsAt: string; eventType?: string }, userId: string, userRole: Role) {
-        const opening = await this.prisma.courseOpening.findUnique({ where: { id: openingId } });
-        if (!opening) throw new NotFoundException('Opening not found');
-        if (userRole === Role.INSTRUCTOR && opening.instructorId !== userId) throw new ForbiddenException('Not your opening');
+        await this.getOpeningForStaff(openingId, userId, userRole);
         if (!dto.titleAr?.trim() || !dto.startsAt || !dto.endsAt) throw new BadRequestException('title and dates are required');
         const event = await this.prisma.calendarEvent.create({
             data: {
@@ -31,9 +51,9 @@ export class CalendarService {
     async listEventsForOpening(openingId: string, userId: string, userRole: Role) {
         const opening = await this.prisma.courseOpening.findUnique({
             where: { id: openingId },
-            select: { id: true, instructorId: true, course: { select: { instructorId: true } } },
+            select: { id: true, instructorId: true, archivedAt: true, course: { select: { instructorId: true } } },
         });
-        if (!opening) throw new NotFoundException('Opening not found');
+        if (!opening || opening.archivedAt) throw new NotFoundException('Opening not found');
 
         if (userRole === Role.STUDENT) {
             const enrollment = await this.prisma.enrollment.findFirst({
@@ -72,9 +92,8 @@ export class CalendarService {
     async deleteEvent(eventId: string, userId: string, userRole: Role) {
         const event = await this.prisma.calendarEvent.findUnique({ where: { id: eventId } });
         if (!event) throw new NotFoundException('Event not found');
-        if (userRole === Role.INSTRUCTOR && event.openingId) {
-            const opening = await this.prisma.courseOpening.findUnique({ where: { id: event.openingId } });
-            if (!opening || opening.instructorId !== userId) throw new ForbiddenException('Not allowed');
+        if (event.openingId) {
+            await this.getOpeningForStaff(event.openingId, userId, userRole);
         } else if (userRole !== Role.ADMIN && userRole !== Role.COURSE_MANAGER) {
             throw new ForbiddenException('Not allowed');
         }

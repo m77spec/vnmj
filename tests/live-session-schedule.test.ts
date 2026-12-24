@@ -199,6 +199,27 @@ describe('LiveSessionsService', () => {
         assert.equal(data.meetLink, 'https://meet.google.com/abc-defg-hij');
     });
 
+    test('course owner checks explicitly allow course ownership for live-session access', async () => {
+        let allowCourseInstructor: boolean | undefined;
+        const prisma = {
+            liveSession: {
+                create: (args: any) => Promise.resolve({ id: 's1', ...args.data }),
+            },
+        };
+        const svc = service(prisma, (...args: any[]) => {
+            allowCourseInstructor = args[4];
+            return Promise.resolve({ id: 'o1', courseId: 'c1', status: 'OPEN' });
+        });
+
+        await svc.create('o1', {
+            titleAr: 'جلسة',
+            titleEn: 'Session',
+            scheduledAt: '2026-10-07T19:00:00.000Z',
+        } as any, 'course-owner', 'INSTRUCTOR' as any);
+
+        assert.equal(allowCourseInstructor, true);
+    });
+
     test('a session created without a room inherits the batch link', async () => {
         let data: any;
         const prisma = {

@@ -14,7 +14,7 @@ import { Response } from 'express';
 import { hasValidUploadedSignature } from '../common/file-signatures';
 import { createUploadStorage, removeUploadedFile, uploadUrl } from '../common/upload-storage';
 import { readPrivateUpload } from '../common/private-uploads';
-import { ReviewEnrollmentDto, ReserveCourseDto, AdminEnrollDto } from './dto/enrollment.dto';
+import { ReviewEnrollmentDto, ReserveCourseDto, AdminEnrollDto, AssignLegacyEnrollmentOpeningDto } from './dto/enrollment.dto';
 
 // Receipts are private: stored OUTSIDE the publicly-served uploads tree
 // (uploads/private/...) and only downloadable via GET :id/receipt, which
@@ -170,6 +170,25 @@ export class EnrollmentsController {
     @Get('opening/:openingId')
     getOpeningEnrollments(@Param('openingId') openingId: string) {
         return this.enrollmentsService.getForOpening(openingId);
+    }
+
+    @ApiOperation({ summary: 'Assign an approved legacy enrollment without a batch to its verified opening' })
+    @ApiResponse({ status: 200, description: 'Legacy enrollment assigned to the selected opening.' })
+    @Roles(Role.COURSE_MANAGER, Role.ADMIN)
+    @RequirePermissions(PERMISSIONS.ENROLLMENTS_WRITE)
+    @Patch(':id/opening')
+    assignLegacyOpening(
+        @Param('id') enrollmentId: string,
+        @Body() dto: AssignLegacyEnrollmentOpeningDto,
+        @Request() req: any,
+        @Ip() ip: string,
+    ) {
+        return this.enrollmentsService.assignLegacyEnrollmentOpening(
+            enrollmentId,
+            dto.openingId,
+            req.user.userId,
+            ip,
+        );
     }
 
     @ApiOperation({ summary: 'Finance/Admin review enrollment receipt' })

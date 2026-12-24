@@ -108,6 +108,7 @@ const EXPECTED_PERMISSIONS: Record<string, [string, string, string][]> = {
     ],
     'src/refunds/refunds.controller.ts': [
         ['GET', '', 'REFUNDS_REVIEW'],
+        ['GET', ':id/payout-proof', 'REFUNDS_REVIEW'],
         ['PATCH', ':id', 'REFUNDS_REVIEW'],
         ['POST', ':id/complete', 'REFUNDS_REVIEW'],
     ],
@@ -195,6 +196,7 @@ const EXPECTED_PERMISSIONS: Record<string, [string, string, string][]> = {
         ['GET', 'course/:courseId', 'ENROLLMENTS_READ'],
         ['GET', 'opening/:openingId', 'ENROLLMENTS_READ'],
         ['PATCH', ':id/review', 'ENROLLMENTS_REVIEW'],
+        ['PATCH', ':id/opening', 'ENROLLMENTS_WRITE'],
     ],
     'src/chat/chat.controller.ts': [],
     'src/discussions/discussions.controller.ts': [],
@@ -272,7 +274,7 @@ function classLevelRoles(src: string, consts: Map<string, string[]>): string[] |
 
 test('Phase 4 fixture is wired and fully annotated', () => {
     const total = Object.values(EXPECTED_PERMISSIONS).reduce((sum, rows) => sum + rows.length, 0);
-    assert.equal(total, 109, 'the mixed-surface fixture drifted from the 109 annotated platform routes');
+    assert.equal(total, 111, 'the mixed-surface fixture drifted from the 111 annotated platform routes');
 
     for (const rel of MIXED_CONTROLLERS) {
         const src = readFileSync(join(ROOT, rel), 'utf8');

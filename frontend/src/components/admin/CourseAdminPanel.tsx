@@ -4,10 +4,11 @@ import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
     Users, CalendarClock, BookOpen, CreditCard, Search,
-    Info, Megaphone, Unlock, Play, Flag, CheckCircle, XCircle, Clock,
+    Info, Megaphone, Unlock, Play, Flag, CheckCircle, XCircle, Clock, Link2,
 } from 'lucide-react';
 import { useI18n } from '@/lib/i18n-context';
 import { useFetchData } from '@/lib/useFetchData';
+import { api, getErrorMessage } from '@/lib/api';
 import { Badge, type Tone } from '@/app/dashboard/admin/components';
 
 type EnrollmentStatus = 'PENDING' | 'APPROVED' | 'RESERVED' | 'REJECTED' | 'REVOKED';
@@ -220,11 +221,14 @@ export default function CourseAdminPanel({ courseId }: { courseId: string }) {
     const { t, pick, locale } = useI18n();
     const [statusFilter, setStatusFilter] = useState<'ALL' | EnrollmentStatus>('ALL');
     const [studentQuery, setStudentQuery] = useState('');
+    const [legacyOpeningByEnrollment, setLegacyOpeningByEnrollment] = useState<Record<string, string>>({});
+    const [assigningEnrollmentId, setAssigningEnrollmentId] = useState<string | null>(null);
+    const [legacyAssignmentError, setLegacyAssignmentError] = useState<string | null>(null);
 
     // Both requests are deferred until the panel is actually mounted, so
     // listing a page of courses does not fan out into N detail calls.
     const { data: course, loading: courseLoading, error: courseError } = useFetchData<CourseDetail>(`/courses/${courseId}?includeUnpublished=true`);
-    const { data: roster, loading: rosterLoading, error: rosterError } = useFetchData<CourseRoster>(`/enrollments/course/${courseId}`);
+    const { data: roster, loading: rosterLoading, error: rosterError, refetch: refetchRoster } = useFetchData<CourseRoster>(`/enrollments/course/${courseId}`);
 
     const fmtDate = (d?: string | null) => (d ? new Date(d).toLocaleDateString(locale === 'ar' ? 'ar-EG' : 'en-GB') : '—');
     const fmtNum = (n: number) => new Intl.NumberFormat(locale === 'ar' ? 'ar-EG' : 'en-US').format(n);
@@ -251,6 +255,26 @@ export default function CourseAdminPanel({ courseId }: { courseId: string }) {
     // A reserved seat that has not been paid for is the thing an admin most
     // needs to spot, so it is called out separately from the other chips.
     const reservedUnpaid = (roster?.enrollments ?? []).filter(e => e.status === 'RESERVED').length;
+
+    const assignLegacyEnrollment = async (enrollmentId: string) => {
+        const openingId = legacyOpeningByEnrollment[enrollmentId];
+        if (!openingId || assigningEnrollmentId) return;
+        setAssigningEnrollmentId(enrollmentId);
+        setLegacyAssignmentError(null);
+        try {
+            await api.patch(`/enrollments/${enrollmentId}/opening`, { openingId });
+            await refetchRoster();
+            setLegacyOpeningByEnrollment((current) => {
+                const next = { ...current };
+                delete next[enrollmentId];
+                return next;
+            });
+        } catch (error) {
+            setLegacyAssignmentError(getErrorMessage(error) || t('admin.panel_assign_batch_error'));
+        } finally {
+            setAssigningEnrollmentId(null);
+        }
+    };
 
     if (courseLoading) {
         return <div className="p-6 text-sm font-bold text-gray-500 dark:text-gray-400">{t('admin.loading_courses')}</div>;
@@ -565,6 +589,12 @@ export default function CourseAdminPanel({ courseId }: { courseId: string }) {
                     ))}
                 </div>
 
+                {legacyAssignmentError && (
+                    <p role="alert" className="mb-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-400">
+                        {legacyAssignmentError}
+                    </p>
+                )}
+
                 {rosterLoading ? (
                     <p className="admin-card p-5 text-sm text-gray-500 dark:text-gray-400">{t('common.loading')}</p>
                 ) : visibleStudents.length === 0 ? (
@@ -581,6 +611,7 @@ export default function CourseAdminPanel({ courseId }: { courseId: string }) {
                                     <th>{t('admin.col_batch')}</th>
                                     <th>{t('admin.panel_payment')}</th>
                                     <th>{t('roster.registered_on')}</th>
+                                    <th>{t('manageCourses.col_actions')}</th>
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-gray-200 dark:divide-white/5">
@@ -606,6 +637,43 @@ export default function CourseAdminPanel({ courseId }: { courseId: string }) {
                                             )}
                                         </td>
                                         <td className="p-3.5 text-gray-500 dark:text-gray-400 whitespace-nowrap">{fmtDate(e.createdAt)}</td>
+                                        <td className="p-3.5">
+                                            {e.status === 'APPROVED' && !e.opening && openings.length > 0 && (
+                                                <div className="flex flex-wrap items-center gap-2">
+                                                    <select
+                                                        value={legacyOpeningByEnrollment[e.id] ?? ''}
+                                                        onChange={(event) => {
+                                                            setLegacyAssignmentError(null);
+                                                            setLegacyOpeningByEnrollment((current) => ({
+                                                                ...current,
+                                                                [e.id]: event.target.value,
+                                                            }));
+                                                        }}
+                                                        aria-label={`${t('admin.panel_assign_batch')} — ${e.student?.email}`}
+                                                        className="max-w-48 rounded-lg border border-gray-300 bg-white px-2 py-1.5 text-xs text-brand-navy dark:border-white/10 dark:bg-brand-navy-dark dark:text-white"
+                                                        disabled={assigningEnrollmentId !== null}
+                                                    >
+                                                        <option value="">{t('admin.panel_select_batch')}</option>
+                                                        {openings.map((opening) => (
+                                                            <option key={opening.id} value={opening.id}>
+                                                                {pick(opening, 'name') || t('manageCourses.opening_default')}
+                                                            </option>
+                                                        ))}
+                                                    </select>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => void assignLegacyEnrollment(e.id)}
+                                                        disabled={!legacyOpeningByEnrollment[e.id] || assigningEnrollmentId !== null}
+                                                        className="inline-flex items-center gap-1 rounded-lg bg-brand-navy px-2.5 py-1.5 text-xs font-bold text-white disabled:cursor-not-allowed disabled:opacity-50 dark:bg-brand-gold dark:text-black"
+                                                    >
+                                                        <Link2 size={13} />
+                                                        {assigningEnrollmentId === e.id
+                                                            ? t('admin.panel_assigning_batch')
+                                                            : t('admin.panel_assign_batch')}
+                                                    </button>
+                                                </div>
+                                            )}
+                                        </td>
                                     </tr>
                                 ))}
                             </tbody>
