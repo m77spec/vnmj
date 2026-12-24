@@ -28,7 +28,28 @@ export class CalendarService {
         return event;
     }
 
-    async listEventsForOpening(openingId: string) {
+    async listEventsForOpening(openingId: string, userId: string, userRole: Role) {
+        const opening = await this.prisma.courseOpening.findUnique({
+            where: { id: openingId },
+            select: { id: true, instructorId: true, course: { select: { instructorId: true } } },
+        });
+        if (!opening) throw new NotFoundException('Opening not found');
+
+        if (userRole === Role.STUDENT) {
+            const enrollment = await this.prisma.enrollment.findFirst({
+                where: { openingId, studentId: userId, status: 'APPROVED' },
+                select: { id: true },
+            });
+            if (!enrollment) throw new ForbiddenException('You are not enrolled in this opening');
+        } else if (userRole === Role.INSTRUCTOR) {
+            const ownsCourse = opening.course.instructorId === userId;
+            if (opening.instructorId !== userId && !ownsCourse) {
+                throw new ForbiddenException('You do not manage this opening');
+            }
+        } else if (userRole !== Role.ADMIN && userRole !== Role.COURSE_MANAGER) {
+            throw new ForbiddenException('You do not have access to this calendar');
+        }
+
         return this.prisma.calendarEvent.findMany({
             where: { openingId },
             orderBy: { startsAt: 'asc' },

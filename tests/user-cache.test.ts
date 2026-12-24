@@ -100,29 +100,27 @@ test('SECURITY: a cached identity expires within the requested 2-5 minute band',
     );
 });
 
-test('PERFORMANCE: the second request is served from cache, not the database', async () => {
+test('SECURITY: every request verifies the current identity in the database', async () => {
     const redis = new FakeRedis();
     const { svc, reads } = buildCache(redis);
 
     await svc.findActiveUser('u1');
-    const afterFirst = reads();
     await svc.findActiveUser('u1');
     await svc.findActiveUser('u1');
 
-    assert.equal(afterFirst, 1, 'first request reads the database');
-    assert.equal(reads(), 1, 'subsequent requests must not touch the database');
-    assert.equal(redis.getCalls, 3);
+    assert.equal(reads(), 3, 'cached data must never replace the authoritative database snapshot');
+    assert.equal(redis.getCalls, 0, 'cache reads must not be used for authorization decisions');
 });
 
-test('a cache entry that has expired falls back to the database', async () => {
+test('SECURITY: Redis remains an optimization even after a missed invalidation', async () => {
     const redis = new FakeRedis();
     const { svc, reads } = buildCache(redis);
 
     await svc.findActiveUser('u1');
-    redis.now += 181_000; // past the TTL
+    redis.now += 181_000;
     await svc.findActiveUser('u1');
 
-    assert.equal(reads(), 2, 'an expired entry must be re-read, not served stale');
+    assert.equal(reads(), 2, 'both requests must re-read authoritative database state');
 });
 
 // ---------------------------------------------------------------------------
@@ -190,26 +188,16 @@ test('GRACEFUL: after a Redis failure the service stops calling Redis', async ()
 // The actual security boundary: a stale entry can never authorize anyone
 // ---------------------------------------------------------------------------
 
-test('SECURITY: a stale-true entry WOULD authorize -- which is why every mutation path must invalidate', async () => {
-    // This test documents the residual risk on purpose. The cache holds a
-    // snapshot, so re-checking isActive on that snapshot cannot detect a
-    // suspension that happened after the entry was written.
-    //
-    // There is exactly one defence: UsersService.update / updateRole / remove,
-    // AuthService.logout / resetPassword / changePassword and the instructor
-    // approval path all call invalidate(). Those are covered by the tests below.
-    // If someone adds a new way to change a role and forgets it, a suspended
-    // user keeps their old role until the TTL -- so this is the property to
-    // re-check when adding any user-mutating code.
+test('SECURITY: a stale-true cache entry cannot override the database', async () => {
     const redis = new FakeRedis();
     const { svc } = buildCache(redis, { ...activeUser, isActive: false });
 
     await redis.set(KEY, JSON.stringify({ ...activeUser, isActive: true }), 'EX', 180);
 
-    assert.notEqual(
+    assert.equal(
         await svc.findActiveUser('u1'),
         null,
-        'a stale-true entry is served; invalidation is the only real defence',
+        'the authoritative database snapshot must deny a suspended account despite stale Redis data',
     );
 });
 

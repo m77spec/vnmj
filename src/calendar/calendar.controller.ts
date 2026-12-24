@@ -28,8 +28,8 @@ export class CalendarController {
 
     @ApiOperation({ summary: 'List events for an opening' })
     @Get('opening/:openingId')
-    listForOpening(@Param('openingId') openingId: string) {
-        return this.svc.listEventsForOpening(openingId);
+    listForOpening(@Param('openingId') openingId: string, @Request() req: any) {
+        return this.svc.listEventsForOpening(openingId, req.user.userId, req.user.role);
     }
 
     @ApiOperation({ summary: 'List all events for current student' })

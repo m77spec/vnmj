@@ -87,7 +87,7 @@ export class UserCacheService implements OnModuleDestroy {
     }
 
     /**
-     * Resolve a user for authentication, preferring the cache.
+     * Resolve a user for authentication from the authoritative database.
      *
      * Returns null when the user does not exist OR is deactivated, so the
      * caller cannot accidentally treat "not found" and "suspended" differently.
@@ -95,29 +95,10 @@ export class UserCacheService implements OnModuleDestroy {
     async findActiveUser(userId: string): Promise<{ id: string; email: string; role: string; isActive: boolean; tokenVersion: number } | null> {
         const key = this.key(userId);
 
-        if (this.client && this.redisHealthy) {
-            try {
-                const raw = await this.client.get(key);
-                if (raw !== null) {
-                    this.redisHealthy = true;
-                    if (raw === '0') return null; // cached "no such active user"
-                    const parsed = JSON.parse(raw) as { id: string; email: string; role: string; isActive: boolean; tokenVersion: number };
-                    // This rejects an entry cached from an already-inactive user.
-                    // It does NOT defend against a user who was cached while active
-                    // and suspended since: `parsed` IS the cached snapshot, so
-                    // checking a field of it proves nothing about the current row.
-                    // The only thing that closes that gap is invalidate() being
-                    // called by every mutation path. That is a correctness
-                    // requirement on those call sites, not a property of this
-                    // method -- hence the audit note in each of them.
-                    return parsed.isActive ? parsed : null;
-                }
-            } catch (err) {
-                this.redisHealthy = false;
-                this.logger.warn(`User cache read failed (${(err as Error).message}); falling back to the database.`);
-            }
-        }
-
+        // Authorization must always come from the database. A Redis snapshot is
+        // only a write-through optimization and cannot close a missed invalidation
+        // or process-crash window. Reading the cache before this check allowed a
+        // suspended/demoted account to remain active until TTL expiry.
         const user = await this.prisma.user.findUnique({
             where: { id: userId },
             select: { id: true, email: true, role: true, isActive: true, tokenVersion: true },
