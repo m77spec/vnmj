@@ -28,7 +28,12 @@ export class ReviewsService {
   async listForCourse(courseId: string) {
     const reviews = await this.prisma.courseReview.findMany({
       where: { courseId, isPublished: true },
-      include: { user: { select: { id: true, email: true } } },
+      select: {
+        rating: true,
+        commentAr: true,
+        commentEn: true,
+        createdAt: true,
+      },
       orderBy: { createdAt: 'desc' },
     });
     const total = reviews.length;

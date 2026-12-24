@@ -8,9 +8,12 @@ import { verifyCurrentPassword } from '../src/common/verify-current-password';
 
 describe('finance payments ledger', () => {
     test('returns a limited student profile and never exposes the private receipt path', async () => {
+        let paymentSelection: Record<string, unknown> | undefined;
         const prisma = {
             payment: {
-                findMany: async () => [{
+                findMany: async (args: { select: Record<string, unknown> }) => {
+                    paymentSelection = args.select;
+                    return [{
                     id: 'payment-1',
                     amount: '125.00',
                     currency: 'YER',
@@ -25,7 +28,8 @@ describe('finance payments ledger', () => {
                     student: { id: 'student-1', email: 'student@example.com', metadata: { nameAr: 'اسم الطالب' } },
                     opening: { id: 'opening-1', nameAr: 'دفعة', nameEn: 'Batch', course: { id: 'course-1', titleAr: 'دورة', titleEn: 'Course' } },
                     enrollment: { id: 'enrollment-1', status: 'PENDING', reviewedAt: null, reviewedBy: null, course: { id: 'course-1', titleAr: 'دورة', titleEn: 'Course' } },
-                }],
+                    }];
+                },
             },
         };
         const service = new PaymentsService(
@@ -43,6 +47,10 @@ describe('finance payments ledger', () => {
         assert.equal(payment.student.email, 'student@example.com');
         assert.equal(payment.hasReceipt, true);
         assert.equal('receiptFileUrl' in payment, false);
+        assert.ok(paymentSelection?.coupon);
+        assert.ok(paymentSelection?.couponCode);
+        assert.ok(paymentSelection?.redemption);
+        assert.equal((paymentSelection?.opening as { select: { price: boolean } }).select.price, true);
     });
 });
 

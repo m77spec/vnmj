@@ -16,7 +16,8 @@
     "NEXT_PUBLIC_API_URL": "https://api.laxacyber.com",
     "NEXT_PUBLIC_ADMIN_API_URL": "https://api.laxacyber.com",
     "NEXT_PUBLIC_ADMIN_FRONTEND_HOST": "admin.laxacyber.com",
-    "NEXT_PUBLIC_SITE_URL": "https://admin.laxacyber.com"
+    "NEXT_PUBLIC_SITE_URL": "https://admin.laxacyber.com",
+    "NEXT_PUBLIC_LEARNER_SITE_URL": "https://laxalab.com"
   },
   "observability": {
     "enabled": true

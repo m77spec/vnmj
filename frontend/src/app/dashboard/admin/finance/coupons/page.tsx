@@ -5,9 +5,10 @@ import { api, getErrorMessage } from '@/lib/api';
 import { useI18n } from '@/lib/i18n-context';
 import { useState } from 'react';
 import toast from 'react-hot-toast';
-import { Plus, Trash2, Tag, X, RefreshCw, Pencil, BarChart3, Ban } from 'lucide-react';
+import { Plus, Trash2, Tag, X, RefreshCw, Pencil, BarChart3, Ban, Copy } from 'lucide-react';
 import { PageHeader, Badge, EmptyState, BtnSoft } from '../../components';
 import { formatPrice } from '@/lib/format';
+import { LEARNER_SITE_URL } from '@/lib/deployment-urls';
 
 interface CourseOption {
     id: string;
@@ -130,6 +131,16 @@ export default function AdminCouponsPage() {
                 ? f.courseIds.filter((id) => id !== courseId)
                 : [...f.courseIds, courseId],
         }));
+
+    const copyCourseCouponLink = async (coupon: Coupon, courseId: string) => {
+        const link = `${LEARNER_SITE_URL}/courses/${encodeURIComponent(courseId)}?coupon=${encodeURIComponent(coupon.code)}`;
+        try {
+            await navigator.clipboard.writeText(link);
+            toast.success(t('finance.coupons.link_copied'));
+        } catch {
+            toast.error(t('finance.coupons.link_copy_failed'));
+        }
+    };
 
     const handleSave = async () => {
         if (!form.name.trim() || !form.code.trim() || !form.value) {
@@ -268,6 +279,32 @@ export default function AdminCouponsPage() {
                                             <div className="text-xs text-gray-500 dark:text-gray-400 mt-1">
                                                 {t('finance.coupons.cap')} {capLabel(c)}
                                             </div>
+                                            {targets.length > 0 ? (
+                                                <div className="mt-2 flex flex-col items-start gap-1">
+                                                    {targets.map((target) => {
+                                                        const courseTitle = locale === 'ar'
+                                                            ? target.course?.titleAr || target.course?.titleEn || target.courseId
+                                                            : target.course?.titleEn || target.course?.titleAr || target.courseId;
+                                                        return (
+                                                            <button
+                                                                key={target.courseId}
+                                                                type="button"
+                                                                onClick={() => void copyCourseCouponLink(c, target.courseId)}
+                                                                disabled={!c.active}
+                                                                title={!c.active ? t('finance.coupons.share_inactive') : t('finance.coupons.copy_link')}
+                                                                className="inline-flex max-w-full items-center gap-1 text-xs font-bold text-blue-600 hover:text-blue-700 dark:text-blue-300 dark:hover:text-blue-200 disabled:cursor-not-allowed disabled:opacity-40"
+                                                            >
+                                                                <Copy size={12} className="shrink-0" />
+                                                                <span className="truncate">{courseTitle}</span>
+                                                            </button>
+                                                        );
+                                                    })}
+                                                </div>
+                                            ) : (
+                                                <div className="mt-2 text-xs text-gray-500 dark:text-gray-400">
+                                                    {t('finance.coupons.target_courses_for_links')}
+                                                </div>
+                                            )}
                                         </td>
                                         <td className="p-4 text-center">
                                             <span className={`font-bold ${exhausted ? 'text-red-600 dark:text-red-400' : 'text-gray-600 dark:text-gray-300'}`}>

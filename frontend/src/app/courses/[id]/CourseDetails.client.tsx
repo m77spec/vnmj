@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, startTransition, useEffect, useRef, useState } from 'react';
+import { Suspense, startTransition, useCallback, useEffect, useRef, useState } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { api, API_BASE_URL, getErrorMessage, isUnauthorized } from '@/lib/api';
@@ -144,6 +144,7 @@ export default function CourseDetailsPage({ initialCourse }: { initialCourse?: C
     const router = useRouter();
     const searchParams = useSearchParams();
     const isPreview = searchParams.get('preview') === 'true';
+    const couponLinkCode = searchParams.get('coupon')?.trim().toUpperCase() ?? '';
     const { user } = useAuth();
     const { t, locale, pick } = useI18n();
     const { dark } = useTheme();
@@ -172,8 +173,10 @@ export default function CourseDetailsPage({ initialCourse }: { initialCourse?: C
     const [showLoginPrompt, setShowLoginPrompt] = useState(false);
     const [loginRedirectTo, setLoginRedirectTo] = useState<string>(`/courses/${id}`);
     const handledIntent = useRef<string | null>(null);
+    const handledCouponLink = useRef<string | null>(null);
+    const couponRequest = useRef(0);
     const [couponCode, setCouponCode] = useState('');
-    const [coupon, setCoupon] = useState<{ name: string; amountOff: number; finalAmount: number } | null>(null);
+    const [coupon, setCoupon] = useState<{ name: string; code: string; amountOff: number; finalAmount: number; openingId: string } | null>(null);
     const [couponChecking, setCouponChecking] = useState(false);
 
     // --- Mode detection ---
@@ -349,7 +352,8 @@ export default function CourseDetailsPage({ initialCourse }: { initialCourse?: C
         const intentKey = `${intent}:${openingId ?? ''}`;
         if (handledIntent.current === intentKey) return;
         handledIntent.current = intentKey;
-        router.replace(`/courses/${id}`, { scroll: false });
+        const couponQuery = searchParams.get('coupon');
+        router.replace(`/courses/${id}${couponQuery ? `?coupon=${encodeURIComponent(couponQuery)}` : ''}`, { scroll: false });
 
         if (user.role !== 'STUDENT') {
             toast.error(t('courseDetail.enroll_failed'));
@@ -425,7 +429,9 @@ export default function CourseDetailsPage({ initialCourse }: { initialCourse?: C
             // A guest that slipped past the CTA still gets a prompt, not "Unauthorized".
             if (isUnauthorized(e)) {
                 setSelectedOpening(null);
-                setLoginRedirectTo(`/courses/${id}?intent=enroll&openingId=${encodeURIComponent(selectedOpening.id)}`);
+                const code = couponCode.trim();
+                const couponQuery = code ? `&coupon=${encodeURIComponent(code)}` : '';
+                setLoginRedirectTo(`/courses/${id}?intent=enroll&openingId=${encodeURIComponent(selectedOpening.id)}${couponQuery}`);
                 setShowLoginPrompt(true);
                 return;
             }
@@ -435,29 +441,86 @@ export default function CourseDetailsPage({ initialCourse }: { initialCourse?: C
         }
     };
 
-    const applyCoupon = async () => {
-        if (isPreview) return;
-        if (!selectedOpening || !couponCode.trim()) return;
+    const requestCouponForOpening = useCallback(async (code: string, target: Opening) => {
+        const res = await api.post('/finance/coupons/validate', {
+            code: code.trim(),
+            courseId: id,
+            price: Number(target.price),
+        });
+        return {
+            name: res.data.name,
+            code: code.trim().toUpperCase(),
+            amountOff: Number(res.data.amountOff || 0),
+            finalAmount: Number(res.data.finalAmount ?? target.price ?? 0),
+            openingId: target.id,
+        };
+    }, [id]);
+
+    const validateCouponForOpening = useCallback(async (code: string, target: Opening) => {
+        if (isPreview || !code.trim()) return;
+        const requestId = ++couponRequest.current;
         setCouponChecking(true);
         try {
-            const res = await api.post('/finance/coupons/validate', {
-                code: couponCode.trim(),
-                courseId: id,
-                price: Number(selectedOpening.price),
-            });
-            setCoupon({
-                name: res.data.name,
-                amountOff: Number(res.data.amountOff || 0),
-                finalAmount: Number(res.data.finalAmount ?? selectedOpening.price ?? 0),
-            });
+            const appliedCoupon = await requestCouponForOpening(code, target);
+            if (requestId !== couponRequest.current) return;
+            setCoupon(appliedCoupon);
             toast.success(t('payments.coupon_applied'));
         } catch (err) {
+            if (requestId !== couponRequest.current) return;
             setCoupon(null);
             toast.error(getErrorMessage(err) || t('payments.coupon_invalid'));
         } finally {
-            setCouponChecking(false);
+            if (requestId === couponRequest.current) setCouponChecking(false);
+        }
+    }, [isPreview, requestCouponForOpening, t]);
+
+    const applyCoupon = () => {
+        if (!selectedOpening || !couponCode.trim()) return;
+        void validateCouponForOpening(couponCode, selectedOpening);
+    };
+
+    const removeCoupon = () => {
+        couponRequest.current += 1;
+        setCouponChecking(false);
+        setCoupon(null);
+        setCouponCode('');
+        if (couponLinkCode) {
+            const params = new URLSearchParams(searchParams.toString());
+            params.delete('coupon');
+            const query = params.toString();
+            router.replace(`${window.location.pathname}${query ? `?${query}` : ''}`, { scroll: false });
         }
     };
+
+    useEffect(() => {
+        if (isPreview || !course || !couponLinkCode) return;
+        const linkKey = `${course.id}:${couponLinkCode}`;
+        if (handledCouponLink.current === linkKey) return;
+        handledCouponLink.current = linkKey;
+
+        if (couponLinkCode.length > 64) {
+            toast.error(t('payments.coupon_invalid'));
+            return;
+        }
+        const target = course.openings?.find((item) => item.status === 'OPEN')
+            ?? course.openings?.find((item) => item.status === 'ANNOUNCEMENT');
+        if (!target) {
+            toast.error(t('courseDetail.enroll_failed'));
+            return;
+        }
+        const requestId = ++couponRequest.current;
+        void requestCouponForOpening(couponLinkCode, target)
+            .then((appliedCoupon) => {
+                if (requestId !== couponRequest.current) return;
+                setCoupon(appliedCoupon);
+                toast.success(t('payments.coupon_applied'));
+            })
+            .catch((err: unknown) => {
+                if (requestId !== couponRequest.current) return;
+                setCoupon(null);
+                toast.error(getErrorMessage(err) || t('payments.coupon_invalid'));
+            });
+    }, [course, couponLinkCode, isPreview, requestCouponForOpening, t]);
 
     const handleEnrollClick = (target: Opening) => {
         if (isPreview) return;
@@ -467,14 +530,23 @@ export default function CourseDetailsPage({ initialCourse }: { initialCourse?: C
             items: [{ item_id: id, item_name: course?.titleEn || course?.titleAr }],
         });
         if (!user) {
-            setLoginRedirectTo(`/courses/${id}?intent=enroll&openingId=${encodeURIComponent(target.id)}`);
+            const couponQuery = couponLinkCode ? `&coupon=${encodeURIComponent(couponLinkCode)}` : '';
+            setLoginRedirectTo(`/courses/${id}?intent=enroll&openingId=${encodeURIComponent(target.id)}${couponQuery}`);
             setShowLoginPrompt(true);
             return;
         }
         setReceiptFile(null);
         setGatewayId(null);
-        setCouponCode('');
-        setCoupon(null);
+        setCouponCode(couponLinkCode);
+        if (couponLinkCode) {
+            if (coupon?.code !== couponLinkCode || coupon?.openingId !== target.id) {
+                void validateCouponForOpening(couponLinkCode, target);
+            }
+        } else {
+            couponRequest.current += 1;
+            setCouponChecking(false);
+            setCoupon(null);
+        }
         setSelectedOpening(target);
     };
 
@@ -486,6 +558,9 @@ export default function CourseDetailsPage({ initialCourse }: { initialCourse?: C
 
     const opening = course.openings?.find(o => o.status === 'OPEN') || null;
     const announced = course.openings?.find(o => o.status === 'ANNOUNCEMENT') || null;
+    const couponOpening = coupon
+        ? course.openings?.find((item) => item.id === coupon.openingId) ?? null
+        : null;
     const enrolledOpening = access?.openingId
         ? course.openings?.find((candidate) => candidate.id === access.openingId) ?? null
         : null;
@@ -813,6 +888,15 @@ export default function CourseDetailsPage({ initialCourse }: { initialCourse?: C
                                 </div>
                             )}
                         </div>
+                        {coupon && couponOpening && (
+                            <div role="status" className="mt-3 max-w-xl rounded-2xl border border-emerald-300/30 bg-emerald-500/10 p-4 text-sm text-emerald-50">
+                                <div className="font-black">{t('payments.coupon_applied')}: {coupon.name} ({coupon.code})</div>
+                                <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-emerald-100">
+                                    <span>{t('payments.coupon_discount')}: -{formatPrice(coupon.amountOff, { currency: couponOpening.currency, locale })}</span>
+                                    <span className="font-black">{t('payments.coupon_total')}: {formatPrice(coupon.finalAmount, { currency: couponOpening.currency, locale })}</span>
+                                </div>
+                            </div>
+                        )}
                     </div>
 
                     {/* Right: cover card, doubling as the trailer player */}
@@ -1180,7 +1264,12 @@ export default function CourseDetailsPage({ initialCourse }: { initialCourse?: C
                             <div className="flex gap-2">
                                 <input
                                     value={couponCode}
-                                    onChange={(e) => { setCouponCode(e.target.value.toUpperCase()); setCoupon(null); }}
+                                    onChange={(e) => {
+                                        couponRequest.current += 1;
+                                        setCouponChecking(false);
+                                        setCouponCode(e.target.value.toUpperCase());
+                                        setCoupon(null);
+                                    }}
                                     placeholder={t('payments.coupon_placeholder')}
                                     className={`flex-1 px-4 py-3 rounded-xl font-mono font-semibold uppercase focus:outline-none focus:ring-2 focus:ring-accent/50 transition ${dark ? 'bg-ink/[0.04] border border-line text-ink placeholder:text-ink-muted' : 'bg-surface-raised border border-line text-ink placeholder:text-ink-subtle'}`}
                                 />
@@ -1196,7 +1285,7 @@ export default function CourseDetailsPage({ initialCourse }: { initialCourse?: C
                                 <div className="mt-3 p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-sm">
                                     <div className="flex items-center justify-between text-emerald-500 font-bold">
                                         <span>{coupon.name}</span>
-                                        <button onClick={() => { setCoupon(null); setCouponCode(''); }} className="text-xs font-bold underline">
+                                        <button onClick={removeCoupon} className="text-xs font-bold underline">
                                             {t('payments.coupon_remove')}
                                         </button>
                                     </div>

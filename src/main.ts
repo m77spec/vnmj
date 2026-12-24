@@ -14,6 +14,7 @@ import { surfaceGate } from './common/surface-gate';
 import { AllExceptionsFilter } from './common/all-exceptions.filter';
 import { bodyParserErrorHandler } from './common/body-parser-error.middleware';
 import { getStoredObject, isMissingStoredObject, isObjectStorageEnabled } from './common/upload-storage';
+import { isValidSignedLessonMediaRequest } from './common/lesson-media';
 
 function isPublicCourseCover(relativePath: string): boolean {
     return /^courses\/cover\/[^/]+\.(?:avif|gif|jpe?g|png|webp)$/i.test(relativePath);
@@ -94,6 +95,26 @@ async function bootstrap() {
     // download endpoints (enrollments/:id/receipt, instructor-applications/:id/cv).
     app.use('/uploads', (req: Request, res: Response, next: NextFunction) => {
         const p = req.path || '';
+        let decodedPath = p;
+        try {
+            decodedPath = decodeURIComponent(p);
+        } catch {
+            // Malformed encodings are rejected below when they target lesson media.
+        }
+        const isLessonPath = [p, decodedPath].some((path) =>
+            path.toLowerCase() === '/lessons' || path.toLowerCase().startsWith('/lessons/'),
+        );
+        if (isLessonPath) {
+            if (
+                (req.method !== 'GET' && req.method !== 'HEAD') ||
+                decodedPath !== p ||
+                !isValidSignedLessonMediaRequest(p, req.query.expires, req.query.signature)
+            ) {
+                res.status(404).send({ statusCode: 404, message: 'Not Found' });
+                return;
+            }
+            res.setHeader('Cache-Control', 'private, no-store');
+        }
         if (
             p === '/receipts' || p.startsWith('/receipts/') ||
             p === '/cvs' || p.startsWith('/cvs/') ||

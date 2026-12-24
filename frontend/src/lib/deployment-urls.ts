@@ -21,3 +21,8 @@ export const SITE_URL = normalizeServiceUrl(
     process.env.NEXT_PUBLIC_SITE_URL,
     'http://localhost:3000',
 );
+
+export const LEARNER_SITE_URL = normalizeServiceUrl(
+    process.env.NEXT_PUBLIC_LEARNER_SITE_URL,
+    SITE_URL,
+);

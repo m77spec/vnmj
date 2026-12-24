@@ -9,12 +9,10 @@ import toast from 'react-hot-toast';
 import { Loader, Star, User } from 'lucide-react';
 
 interface RatingItem {
-    id: string;
     rating: number;
     commentAr?: string | null;
     commentEn?: string | null;
     createdAt: string;
-    user?: { id: string; email?: string } | null;
 }
 
 interface Props {
@@ -43,7 +41,7 @@ export default function InstructorRating({ instructorId, courseId, showRateButto
     const { user } = useAuth();
 
     const ratingsRes = useFetchData<unknown>(`/ratings/course/${courseId}`);
-    const enrollRes = useFetchData<Array<{ course?: { id: string } }>>(showRateButton ? '/enrollments/my' : null);
+    const myRatingRes = useFetchData<RatingItem | null>(showRateButton ? `/ratings/course/${courseId}/mine` : null);
 
     const [formOpen, setFormOpen] = useState(false);
     const [hover, setHover] = useState(0);
@@ -63,15 +61,8 @@ export default function InstructorRating({ instructorId, courseId, showRateButto
         return { items: list, avg: computedAvg };
     }, [ratingsRes.data]);
 
-    const isEnrolled = useMemo(
-        () => (enrollRes.data || []).some((e) => e.course?.id === courseId),
-        [enrollRes.data, courseId]
-    );
-    const myRating = useMemo(
-        () => items.find((r) => r.user?.id === user?.userId) || null,
-        [items, user?.userId]
-    );
-    const canRate = !!showRateButton && isEnrolled && user?.role === 'STUDENT';
+    const myRating = myRatingRes.data ?? null;
+    const canRate = !!showRateButton && !myRatingRes.loading && !myRatingRes.error && user?.role === 'STUDENT';
 
     const openForm = () => {
         setRating(myRating?.rating || 0);
@@ -97,7 +88,7 @@ export default function InstructorRating({ instructorId, courseId, showRateButto
                 ? (isAr ? 'تم تحديث تقييمك' : 'Your rating was updated')
                 : (isAr ? 'شكراً لتقييمك!' : 'Thanks for your rating!'));
             setFormOpen(false);
-            ratingsRes.refetch();
+            await Promise.all([ratingsRes.refetch(), myRatingRes.refetch()]);
         } catch (err) {
             toast.error(getErrorMessage(err) || t('common.error'));
         } finally {
@@ -192,15 +183,15 @@ export default function InstructorRating({ instructorId, courseId, showRateButto
 
             {items.length > 0 && (
                 <div className="space-y-2.5">
-                    {items.map((r) => (
-                        <div key={r.id} className="bg-brand-navy-dark border border-white/5 rounded-2xl p-4">
+                    {items.map((r, index) => (
+                        <div key={`${r.createdAt}-${index}`} className="bg-brand-navy-dark border border-white/5 rounded-2xl p-4">
                             <div className="flex items-center justify-between gap-3 flex-wrap">
                                 <div className="flex items-center gap-2.5 min-w-0">
                                     <span className="w-9 h-9 rounded-full bg-white/5 border border-white/10 flex items-center justify-center shrink-0">
                                         <User size={16} className="text-ink-on-navy-muted" />
                                     </span>
                                     <div className="min-w-0">
-                                        <p className="text-white text-sm font-bold truncate">{r.user?.email || (isAr ? 'طالب' : 'Student')}</p>
+                                        <p className="text-white text-sm font-bold truncate">{isAr ? 'طالب' : 'Student'}</p>
                                         <p className="text-[11px] text-ink-on-navy-muted font-bold">
                                             {new Date(r.createdAt).toLocaleDateString(isAr ? 'ar' : 'en-US', { year: 'numeric', month: 'short', day: 'numeric' })}
                                         </p>

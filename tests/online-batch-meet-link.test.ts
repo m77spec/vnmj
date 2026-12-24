@@ -257,16 +257,50 @@ describe('the classroom link never reaches a public route', () => {
     }
 
     test('listOpenings hides the link from an anonymous caller', async () => {
+        let openingWhere: Record<string, unknown> | undefined;
         const prisma = {
             course: { findUnique: () => Promise.resolve({ id: 'c1' }) },
             learningPathCourse: { findFirst: () => Promise.resolve({ id: 'path-course-1' }) },
-            courseOpening: { findMany: () => Promise.resolve([opening()]) },
+            courseOpening: {
+                findMany: ({ where }: { where: Record<string, unknown> }) => {
+                    openingWhere = where;
+                    return Promise.resolve([opening()]);
+                },
+            },
         };
         const out = await service(prisma).listOpenings('c1');
         assert.equal('meetLink' in (out[0] as any), false);
         assert.equal(JSON.stringify(out).includes('room-1'), false);
         // The mode itself is public syllabus information and stays.
         assert.equal(out[0].deliveryMode, 'ONLINE');
+        assert.deepEqual(openingWhere, {
+            courseId: 'c1',
+            archivedAt: null,
+            isPublished: true,
+            status: { in: ['OPEN', 'ANNOUNCEMENT'] },
+        });
+    });
+
+    test('public and student opening lists do not disclose enrollment totals', async () => {
+        let openingListRead = false;
+        const prisma = {
+            course: { findUnique: () => Promise.resolve({ id: 'c1' }) },
+            learningPathCourse: { findFirst: () => Promise.resolve({ id: 'path-course-1' }) },
+            courseOpening: {
+                findMany: ({ select }: { select?: Record<string, unknown> }) => {
+                    if (select?.courseId) return Promise.resolve([]);
+                    openingListRead = true;
+                    return Promise.resolve([opening({ _count: { enrollments: 23 } })]);
+                },
+            },
+            enrollment: { findMany: () => Promise.resolve([]) },
+        };
+        const anonymous = await service(prisma).listOpenings('c1');
+        const student = await service(prisma).listOpenings('c1', false, { userId: 's1', role: 'STUDENT' as any });
+
+        assert.equal(openingListRead, true);
+        assert.equal((anonymous[0] as any)._count.enrollments, undefined);
+        assert.equal((student[0] as any)._count.enrollments, undefined);
     });
 
     test('does not expose openings for a course without a published learning path', async () => {

@@ -1,6 +1,6 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { Role } from '@prisma/client';
 import { CoursesService } from '../src/courses/courses.service';
 import { LessonsService } from '../src/lms/lessons.service';
@@ -23,7 +23,7 @@ describe('SECURITY: learning content exposure', () => {
             chapters: [{ id: 'chapter-1', modules: [{ ...module, id: 'chapter-module-1' }] }],
         };
         const service = new LessonsService(
-            { course: { findUnique: async () => course } } as never,
+            { course: { findFirst: async () => course } } as never,
             {} as never,
         );
 
@@ -36,6 +36,28 @@ describe('SECURITY: learning content exposure', () => {
         assert.deepEqual(syllabus.chapters[0].modules[0].files, []);
         assert.deepEqual(syllabus.chapters[0].modules[0].links, []);
         assert.equal(syllabus.modules[0].titleEn, 'Lesson');
+    });
+
+    test('public syllabus is unavailable for unpublished or archived courses', async () => {
+        let where: Record<string, unknown> | undefined;
+        const service = new LessonsService(
+            {
+                course: {
+                    findFirst: async ({ where: query }: { where: Record<string, unknown> }) => {
+                        where = query;
+                        return null;
+                    },
+                },
+            } as never,
+            {} as never,
+        );
+
+        await assert.rejects(() => service.syllabus('course-1'), NotFoundException);
+        assert.deepEqual(where, {
+            id: 'course-1',
+            archivedAt: null,
+            learningPathCourses: { some: { path: { isPublished: true } } },
+        });
     });
 
     test('pending enrollment sees progress metadata but not lesson assets', async () => {
@@ -257,7 +279,12 @@ describe('SECURITY: learning content exposure', () => {
                             outcomes: [],
                             openingContents: [{
                                 isHidden: false,
-                                content: { titleAr: 'عنوان خاص بالدفعة', titleEn: 'Batch-only title' },
+                                content: {
+                                    titleAr: 'عنوان خاص بالدفعة',
+                                    titleEn: 'Batch-only title',
+                                    videoUrl: '/uploads/lessons/lesson-video.mp4',
+                                    files: [{ url: '/uploads/lessons/lesson-notes.pdf' }],
+                                },
                             }],
                         }];
                     },
@@ -266,11 +293,21 @@ describe('SECURITY: learning content exposure', () => {
             {} as never,
         );
 
-        const modules = await service.openingModulesForInstructor('opening-1', 'instructor-1', Role.INSTRUCTOR);
+        const previousSecret = process.env.JWT_SECRET;
+        process.env.JWT_SECRET = 'test-secret-that-is-long-enough-for-signing';
+        let modules: Awaited<ReturnType<typeof service.openingModulesForInstructor>>;
+        try {
+            modules = await service.openingModulesForInstructor('opening-1', 'instructor-1', Role.INSTRUCTOR);
+        } finally {
+            if (previousSecret === undefined) delete process.env.JWT_SECRET;
+            else process.env.JWT_SECRET = previousSecret;
+        }
 
         assert.deepEqual(moduleQuery.where.OR, [{ openingId: null }, { openingId: 'opening-1' }]);
         assert.equal(modules[0].titleAr, 'عنوان خاص بالدفعة');
         assert.equal(modules[0].titleEn, 'Batch-only title');
+        assert.match(modules[0].videoUrl, /^\/uploads\/lessons\/lesson-video\.mp4\?expires=\d+&signature=[a-f0-9]{64}$/);
+        assert.match(modules[0].files[0].url, /^\/uploads\/lessons\/lesson-notes\.pdf\?expires=\d+&signature=[a-f0-9]{64}$/);
     });
 
     test('final quizzes cannot also be attached to a lesson', async () => {

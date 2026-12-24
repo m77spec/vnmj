@@ -9,6 +9,7 @@ import { mapPublicCourse, publicInstructorSelect } from '../common/public-instru
 import { assertLessonVideosAllowed } from '../common/course-content-type';
 import { deduplicateCourseModules } from '../common/course-modules';
 import { normalizeMeetLink } from '../common/meeting-links';
+import { signLessonMediaReferences } from '../common/lesson-media';
 import { CreateCourseDto, UpdateCourseDto } from './dto/create-course.dto';
 import { CreateOpeningDto } from './dto/create-opening.dto';
 import { UpdateOpeningDto } from './dto/update-opening.dto';
@@ -478,10 +479,10 @@ export class CoursesService {
         // replaced with the derived public card before it leaves the process.
         return courses.map((course) => {
             const shaped = mapPublicCourse(course);
-            return {
+            return this.hidePublicEnrollmentCounts({
                 ...shaped,
                 openings: shaped.openings?.map((o) => this.stripClassroomLink(o, viewer, sessionManagedOpeningIds)),
-            };
+            }, viewer);
         });
     }
 
@@ -536,14 +537,15 @@ export class CoursesService {
         if (!course || course.archivedAt) throw new NotFoundException('Course not found');
         // Public route: swap the instructor row for the derived public card
         // before either the full or the redacted payload is returned.
-        const shaped = await this.canViewPaidContent(course, viewer)
+        const canViewContent = await this.canViewPaidContent(course, viewer);
+        const shaped = canViewContent
             ? mapPublicCourse(course)
             : mapPublicCourse(this.redactPaidContent(course));
-        return {
-            ...shaped,
+        return this.hidePublicEnrollmentCounts({
+            ...signLessonMediaReferences(shaped),
             openings: shaped.openings?.map((o) => this.stripClassroomLink(o, viewer, sessionManagedOpeningIds)),
             viewerAccess: await this.viewerAccess(course.id, viewer),
-        };
+        }, viewer);
     }
 
     /**
@@ -578,6 +580,31 @@ export class CoursesService {
         if (manages) return opening;
         const { meetLink: _drop, ...rest } = opening;
         return rest;
+    }
+
+    private hidePublicEnrollmentCounts<T>(value: T, viewer?: CourseViewer): T {
+        if (
+            viewer?.role === Role.ADMIN ||
+            viewer?.role === Role.COURSE_MANAGER ||
+            viewer?.role === Role.INSTRUCTOR
+        ) return value;
+        if (Array.isArray(value)) {
+            return value.map((item) => this.hidePublicEnrollmentCounts(item, viewer)) as T;
+        }
+        if (!value || typeof value !== 'object') return value;
+        const prototype = Object.getPrototypeOf(value);
+        if (prototype !== Object.prototype && prototype !== null) return value;
+
+        const entries = Object.entries(value).flatMap(([key, child]) => {
+            if (key === '_count' && child && typeof child === 'object' && !Array.isArray(child)) {
+                const countEntries = Object.entries(child)
+                    .filter(([countKey]) => countKey !== 'enrollments')
+                    .map(([countKey, count]) => [countKey, this.hidePublicEnrollmentCounts(count, viewer)]);
+                return [[key, Object.fromEntries(countEntries)]];
+            }
+            return [[key, this.hidePublicEnrollmentCounts(child, viewer)]];
+        });
+        return Object.fromEntries(entries) as T;
     }
 
     /**
@@ -738,14 +765,16 @@ export class CoursesService {
         const openings = await this.prisma.courseOpening.findMany({
             where: {
                 courseId,
-                archivedAt: null,
-                ...(includeUnpublished ? {} : { isPublished: true }),
+                ...(await this.visibleOpeningsFilter(includeUnpublished, viewer)),
             },
             orderBy: { createdAt: 'desc' },
             include: this.openingInclude,
         });
         const sessionManagedOpeningIds = await this.sessionManagedOpeningIds(viewer);
-        return openings.map((o) => this.stripClassroomLink(o, viewer, sessionManagedOpeningIds));
+        return this.hidePublicEnrollmentCounts(
+            openings.map((o) => this.stripClassroomLink(o, viewer, sessionManagedOpeningIds)),
+            viewer,
+        );
     }
 
     async listMyOpenings(userId: string, actorRole: Role) {

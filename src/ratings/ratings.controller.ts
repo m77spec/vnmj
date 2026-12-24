@@ -20,6 +20,14 @@ export class RatingsController {
         return this.svc.rateInstructor(courseId, dto, req.user.userId);
     }
 
+    @ApiOperation({ summary: 'Get my instructor rating for a course' })
+    @UseGuards(JwtAuthGuard, RolesGuard)
+    @Roles(Role.STUDENT)
+    @Get('course/:courseId/mine')
+    getMine(@Param('courseId') courseId: string, @Request() req: any) {
+        return this.svc.getMyCourseRating(courseId, req.user.userId);
+    }
+
     @ApiOperation({ summary: 'Get instructor ratings (public)' })
     @Get('instructor/:instructorId')
     getInstructor(@Param('instructorId') instructorId: string) {

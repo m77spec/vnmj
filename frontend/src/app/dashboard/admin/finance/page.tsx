@@ -16,20 +16,25 @@ interface FinanceReviewer {
     role: string;
 }
 
-interface EnrollmentPayment {
+interface FinanceCoupon {
+    id: string;
+    name: string;
+    sourceName?: string | null;
+    channel?: string | null;
+    type: 'PERCENT' | 'AMOUNT';
+    value: number | string;
+}
+
+interface CouponPayment {
     id: string;
     status: string;
     amount: number | string;
     couponCode?: string | null;
-    coupon?: {
-        id: string;
-        name: string;
-        sourceName?: string | null;
-        channel?: string | null;
-        type: 'PERCENT' | 'AMOUNT';
-        value: number | string;
-    } | null;
+    coupon?: FinanceCoupon | null;
+    redemption?: { amountOff: number | string } | null;
 }
+
+type EnrollmentPayment = CouponPayment;
 
 interface Enrollment {
     id: string;
@@ -41,7 +46,7 @@ interface Enrollment {
     reviewedBy?: FinanceReviewer | null;
     student?: { id?: string; email: string } | null;
     course?: { titleAr?: string | null; titleEn?: string | null } | null;
-    opening?: { price: string; nameAr?: string | null; nameEn?: string | null; isPublished: boolean } | null;
+    opening?: { price: string; currency?: string; nameAr?: string | null; nameEn?: string | null; isPublished: boolean } | null;
     payments?: EnrollmentPayment[] | null;
 }
 
@@ -55,7 +60,16 @@ interface Payment {
     createdAt: string;
     hasReceipt: boolean;
     enrollmentId?: string | null;
+    couponCode?: string | null;
+    coupon?: FinanceCoupon | null;
+    redemption?: { amountOff: number | string } | null;
     student?: { id: string; email: string; fullName: string } | null;
+    opening?: {
+        price: number | string;
+        nameAr?: string | null;
+        nameEn?: string | null;
+        course?: { titleAr?: string | null; titleEn?: string | null } | null;
+    } | null;
     enrollment?: {
         id: string;
         status: string;
@@ -450,6 +464,58 @@ export default function AdminFinancePage() {
         </button>
     );
 
+    const couponSummary = (payment: CouponPayment | null | undefined, currency: string, originalPrice?: number | string) => {
+        if (!payment || (!payment.coupon && !payment.couponCode)) return null;
+        const coupon = payment.coupon;
+        const code = payment.couponCode || coupon?.name;
+        const amount = Number(payment.amount);
+        const original = Number(originalPrice);
+        const saved = payment.redemption?.amountOff != null
+            ? Number(payment.redemption.amountOff)
+            : Number.isFinite(original) && Number.isFinite(amount)
+                ? Math.max(0, Math.round((original - amount) * 100) / 100)
+                : null;
+        const statusLabel = payment.status === 'PAID' || payment.status === 'REFUNDED'
+            ? t('finance.coupon_redeemed')
+            : payment.status === 'REJECTED' || payment.status === 'FAILED' || payment.status === 'CANCELLED'
+                ? t('finance.coupon_not_redeemed')
+                : t('finance.coupon_pending');
+        const statusClass = payment.status === 'PAID' || payment.status === 'REFUNDED'
+            ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+            : payment.status === 'REJECTED' || payment.status === 'FAILED' || payment.status === 'CANCELLED'
+                ? 'bg-gray-500/10 text-gray-600 dark:text-gray-300'
+                : 'bg-amber-500/10 text-amber-700 dark:text-amber-300';
+
+        return (
+            <div className="mt-2 rounded-xl border border-emerald-200 bg-emerald-50/80 p-3 dark:border-emerald-400/15 dark:bg-emerald-400/5">
+                <div className="flex flex-wrap items-center gap-2">
+                    <Tag size={14} className="shrink-0 text-emerald-700 dark:text-emerald-300" />
+                    <span className="font-black text-emerald-950 dark:text-emerald-100">{coupon?.name || t('finance.coupon_label')}</span>
+                    <span className="rounded-md border border-emerald-300/70 bg-white/70 px-1.5 py-0.5 font-mono text-[11px] font-black text-emerald-900 dark:border-emerald-300/20 dark:bg-white/5 dark:text-emerald-100" dir="ltr">
+                        {code}
+                    </span>
+                    <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${statusClass}`}>{statusLabel}</span>
+                </div>
+                <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-emerald-900/80 dark:text-emerald-100/75">
+                    {coupon && (
+                        <span>
+                            {t('finance.coupon_discount')}: {coupon.type === 'PERCENT'
+                                ? `${Number(coupon.value)}%`
+                                : formatPrice(Number(coupon.value), { currency, locale })}
+                        </span>
+                    )}
+                    {saved != null && (
+                        <span className="font-black text-emerald-800 dark:text-emerald-200">
+                            {t('finance.coupon_saved')}: {formatPrice(saved, { currency, locale })}
+                        </span>
+                    )}
+                    {coupon?.sourceName && <span>{t('finance.coupon_owner')}: {coupon.sourceName}</span>}
+                    {coupon?.channel && <span>{t('finance.coupon_channel')}: {coupon.channel}</span>}
+                </div>
+            </div>
+        );
+    };
+
     return (
         <div className="space-y-6 animate-fade-in">
             <PageHeader
@@ -598,7 +664,6 @@ export default function AdminFinancePage() {
                         <tbody className="divide-y divide-gray-200 dark:divide-white/5">
                             {filtered.map(e => {
                                 const payment = e.payments?.[0];
-                                const coupon = payment?.coupon;
                                 return (
                                 <tr key={e.id} className="animate-fade-in hover:bg-gray-100 dark:hover:bg-white/5">
                                     <td className="p-4">
@@ -607,18 +672,13 @@ export default function AdminFinancePage() {
                                     </td>
                                     <td className="p-4">
                                         <div className="font-bold text-brand-navy dark:text-white">{pick(e.course, 'title')}</div>
-                                        <div className="text-sm font-black text-brand-gold-dark dark:text-brand-gold-light">${e.opening?.price ?? '—'}</div>
+                                        <div className="text-sm font-black text-brand-gold-dark dark:text-brand-gold-light">
+                                            {e.opening?.price != null
+                                                ? formatPrice(e.opening.price, { currency: e.opening.currency || 'YER', locale })
+                                                : '—'}
+                                        </div>
                                         {pick(e.opening, 'name') && <div className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">{pick(e.opening, 'name')}</div>}
-                                        {coupon && (
-                                            <div className="mt-1.5 inline-flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs font-bold text-brand-gold-dark dark:text-brand-gold-light bg-brand-gold/10 border border-brand-gold/20 rounded-lg px-2 py-1">
-                                                <Tag size={12} />
-                                                <span>{payment?.couponCode || coupon.name}</span>
-                                                <span>· {coupon.type === 'PERCENT' ? `${Number(coupon.value)}%` : formatPrice(Number(coupon.value), { locale })} {t('finance.coupon_off')}</span>
-                                                {coupon.sourceName && <span>· {t('finance.coupon_owner')}: {coupon.sourceName}</span>}
-                                                {coupon.channel && <span>· {t('finance.coupon_channel')}: {coupon.channel}</span>}
-                                                {payment?.amount != null && <span>· {formatPrice(Number(payment.amount), { locale })}</span>}
-                                            </div>
-                                        )}
+                                        {couponSummary(payment, e.opening?.currency || 'YER', e.opening?.price)}
                                     </td>
                                     <td className="p-4">
                                         <Badge tone={statusTone[e.status] || 'gray'} dot>{t('statuses.' + (e.status || '').toLowerCase())}</Badge>
@@ -680,15 +740,7 @@ export default function AdminFinancePage() {
                                 <p className="text-sm text-gray-400 mt-1 min-w-0">
                                     {t('finance.student_label')} <span className="font-bold text-white break-all">{selected.student?.email}</span> | {t('finance.course_label')} <span className="font-bold text-white break-all">{pick(selected.course, 'title')}</span>
                                 </p>
-                                {selected.payments?.[0]?.coupon && (
-                                    <p className="text-xs font-bold text-brand-gold-light mt-1.5 inline-flex flex-wrap items-center gap-x-1.5">
-                                        <Tag size={12} />
-                                        <span>{selected.payments[0].couponCode || selected.payments[0].coupon.name}</span>
-                                        <span>· {selected.payments[0].coupon.type === 'PERCENT' ? `${Number(selected.payments[0].coupon.value)}%` : formatPrice(Number(selected.payments[0].coupon.value), { locale })} {t('finance.coupon_off')}</span>
-                                        {selected.payments[0].coupon.sourceName && <span>· {t('finance.coupon_owner')}: {selected.payments[0].coupon.sourceName}</span>}
-                                        {selected.payments[0].coupon.channel && <span>· {t('finance.coupon_channel')}: {selected.payments[0].coupon.channel}</span>}
-                                    </p>
-                                )}
+                                {couponSummary(selected.payments?.[0], selected.opening?.currency || 'YER', selected.opening?.price)}
                             </div>
                             <button onClick={closeModal} className="admin-action-btn bg-white/5 text-gray-400 hover:text-white hover:bg-white/10 transition"><X size={22} /></button>
                         </div>
@@ -787,6 +839,7 @@ export default function AdminFinancePage() {
                                 <span><strong>{t('finance.col_amount')}:</strong> {formatPrice(selectedPayment.amount, { currency: selectedPayment.currency, locale })}</span>
                                 <span><strong>{t('admin.col_status')}:</strong> {t('statuses.' + selectedPayment.status.toLowerCase())}</span>
                             </div>
+                            {couponSummary(selectedPayment, selectedPayment.currency, selectedPayment.opening?.price)}
                             {paymentReceiptLoading ? (
                                 <div className="flex h-64 items-center justify-center text-gray-400">{t('finance.receipt_loading')}</div>
                             ) : paymentReceiptUrl ? (
@@ -848,7 +901,11 @@ export default function AdminFinancePage() {
                                                 <div className="font-bold text-brand-navy dark:text-gray-200">{p.student?.fullName || t('finance.unknown_student')}</div>
                                                 <div className="mt-1 text-xs text-gray-500 dark:text-gray-400" dir="ltr">{p.student?.email || t('finance.unknown_student')}</div>
                                             </td>
-                                            <td className="p-4 font-bold text-brand-navy dark:text-white">{pick(p.enrollment?.course, 'title') || '—'}</td>
+                                            <td className="p-4">
+                                                <div className="font-bold text-brand-navy dark:text-white">{pick(p.enrollment?.course || p.opening?.course, 'title') || '—'}</div>
+                                                {pick(p.opening, 'name') && <div className="mt-1 text-xs text-gray-500 dark:text-gray-400">{pick(p.opening, 'name')}</div>}
+                                                {couponSummary(p, p.currency, p.opening?.price)}
+                                            </td>
                                             <td className="p-4 font-black text-brand-gold-dark dark:text-brand-gold-light">{formatPrice(p.amount, { currency: p.currency, locale })}</td>
                                             <td className="p-4">
                                                 <Badge tone={statusTone[p.status] || 'gray'} dot>{t('statuses.' + (p.status || '').toLowerCase())}</Badge>

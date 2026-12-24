@@ -5,6 +5,7 @@ import { GamificationService } from '../gamification/gamification.service';
 import { Classroom, resolveClassroom } from '../common/classroom';
 import { AuditService } from '../audit/audit.service';
 import { deduplicateCourseModules } from '../common/course-modules';
+import { signLessonMediaReferences } from '../common/lesson-media';
 
 @Injectable()
 export class LessonsService {
@@ -15,8 +16,12 @@ export class LessonsService {
   ) {}
 
   async syllabus(courseId: string) {
-    const course = await this.prisma.course.findUnique({
-      where: { id: courseId },
+    const course = await this.prisma.course.findFirst({
+      where: {
+        id: courseId,
+        archivedAt: null,
+        learningPathCourses: { some: { path: { isPublished: true } } },
+      },
       include: {
         modules: {
           where: { openingId: null },
@@ -97,7 +102,7 @@ export class LessonsService {
         scormPackage: scormPackages?.[0] ?? null,
       }];
     });
-    return deduplicateCourseModules(lessons);
+    return signLessonMediaReferences(deduplicateCourseModules(lessons));
   }
 
   private async assertCanEditOpening(openingId: string, actorId: string, role: Role) {
@@ -413,7 +418,7 @@ export class LessonsService {
       total: modules.length,
       completed: completedCount,
       percent,
-      modules: list,
+      modules: canViewAssets ? signLessonMediaReferences(list) : list,
       ...classroom,
     };
   }

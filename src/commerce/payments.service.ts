@@ -296,7 +296,10 @@ export class PaymentsService {
         enrollmentId: true,
         receiptFileUrl: true,
         student: { select: { id: true, email: true, metadata: true } },
-        opening: { select: { id: true, nameAr: true, nameEn: true, course: { select: { id: true, titleAr: true, titleEn: true } } } },
+        opening: { select: { id: true, nameAr: true, nameEn: true, price: true, course: { select: { id: true, titleAr: true, titleEn: true } } } },
+        couponCode: true,
+        coupon: { select: { id: true, name: true, sourceName: true, channel: true, type: true, value: true } },
+        redemption: { select: { amountOff: true } },
         enrollment: {
           select: {
             id: true,
