@@ -41,6 +41,7 @@ const publishedPathWhere = {
     courses: {
         some: {
             course: {
+                archivedAt: null,
                 openings: {
                     some: {
                         isPublished: true,
@@ -56,6 +57,7 @@ const publicLearningPathInclude = {
     courses: {
         where: {
             course: {
+                archivedAt: null,
                 openings: {
                     some: {
                         isPublished: true,
@@ -76,6 +78,7 @@ const managementLearningPathInclude = {
     ...learningPathInclude,
     _count: { select: { enrollments: true } },
     courses: {
+        where: { course: { archivedAt: null } },
         include: {
             course: {
                 select: {
@@ -168,6 +171,7 @@ export class LearningPathsService {
 
     async listCoursesForManagement() {
         const courses = await this.prisma.course.findMany({
+            where: { archivedAt: null },
             select: {
                 ...courseSummarySelect,
                 learningPathCourses: {
@@ -658,11 +662,11 @@ export class LearningPathsService {
     private async assertCoursesExist(courseIds: string[]) {
         if (courseIds.length === 0) return;
         const courses = await this.prisma.course.findMany({
-            where: { id: { in: courseIds } },
+            where: { id: { in: courseIds }, archivedAt: null },
             select: { id: true },
         });
         if (courses.length !== courseIds.length) {
-            throw new BadRequestException('One or more selected courses do not exist');
+            throw new BadRequestException('One or more selected courses are unavailable');
         }
     }
 }

@@ -45,6 +45,72 @@ describe('learning path payloads', () => {
 });
 
 describe('learning path course order and publishing rules', () => {
+    test('omits archived courses from existing paths returned to management', async () => {
+        let query: { include?: { courses?: { where?: { course?: { archivedAt?: null } } } } } | undefined;
+        const prisma = {
+            learningPath: {
+                findMany: async (args: typeof query) => {
+                    query = args;
+                    return [];
+                },
+            },
+        };
+        const service = new LearningPathsService(prisma as unknown as PrismaService, {} as AuditService);
+
+        await service.listPaths();
+
+        assert.deepEqual(query?.include?.courses?.where, { course: { archivedAt: null } });
+    });
+
+    test('lists only non-archived courses for path management', async () => {
+        let query: { where?: { archivedAt?: null } } | undefined;
+        const prisma = {
+            course: {
+                findMany: async (args: { where?: { archivedAt?: null } }) => {
+                    query = args;
+                    return [];
+                },
+            },
+        };
+        const service = new LearningPathsService(prisma as unknown as PrismaService, {} as AuditService);
+
+        await service.listCoursesForManagement();
+
+        assert.deepEqual(query?.where, { archivedAt: null });
+    });
+
+    test('rejects archived courses when creating a path', async () => {
+        let created = false;
+        let courseQuery: { where: { id: { in: string[] }; archivedAt: null } } | undefined;
+        const prisma = {
+            course: {
+                findMany: async (args: typeof courseQuery) => {
+                    courseQuery = args;
+                    return [];
+                },
+            },
+            learningPath: {
+                create: async () => {
+                    created = true;
+                    return {};
+                },
+            },
+        };
+        const service = new LearningPathsService(prisma as unknown as PrismaService, {} as AuditService);
+
+        await assert.rejects(
+            () => service.createPath({
+                titleAr: 'مسار',
+                titleEn: 'Path',
+                courseIds: ['archived-course'],
+            }, 'staff-1'),
+            BadRequestException,
+        );
+
+        assert.deepEqual(courseQuery?.where, { id: { in: ['archived-course'] }, archivedAt: null });
+        assert.equal(created, false);
+    });
+
     test('stores the selected course order when updating a path', async () => {
         let createdRelations: { pathId: string; courseId: string; orderIndex: number }[] = [];
         const prisma = {
