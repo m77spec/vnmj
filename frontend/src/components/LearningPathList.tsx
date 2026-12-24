@@ -479,7 +479,12 @@ export default function LearningPathList({ mode = 'browse', variant = 'default',
                                                                 </span>
                                                                 <div className="min-w-0 flex-1">
                                                                     {pc.course?.id ? (
-                                                                        <Link href={`/courses/${pc.course.id}`} className="block truncate text-xs font-bold text-gray-200 hover:text-brand-gold-light">
+                                                                        <Link
+                                                                            href={manage
+                                                                                ? `/dashboard/courses/edit/${pc.course.id}`
+                                                                                : `/courses/${pc.course.id}`}
+                                                                            className="block truncate text-xs font-bold text-gray-200 hover:text-brand-gold-light"
+                                                                        >
                                                                             {pick(pc.course, 'title') || (isAr ? 'دورة' : 'Course')}
                                                                         </Link>
                                                                     ) : (
