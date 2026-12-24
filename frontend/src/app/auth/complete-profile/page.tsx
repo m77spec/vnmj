@@ -7,6 +7,7 @@ import ProtectedRoute from '@/components/ProtectedRoute';
 import SelectField from '@/components/SelectField';
 import { api, getErrorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
+import { clearPostAuthRedirect, getPostAuthRedirect } from '@/lib/auth-redirect';
 import { useI18n } from '@/lib/i18n-context';
 import { useTheme } from '@/lib/theme-context';
 
@@ -51,7 +52,9 @@ function CompleteGoogleProfile() {
                 if (!active) return;
                 const metadata = data.metadata ?? {};
                 if (metadata.googleOnboardingPending !== true) {
-                    router.replace('/dashboard');
+                    const redirect = getPostAuthRedirect();
+                    clearPostAuthRedirect();
+                    router.replace(redirect);
                     return;
                 }
                 setForm((current) => ({
@@ -102,7 +105,9 @@ function CompleteGoogleProfile() {
                     googleOnboardingPending: false,
                 },
             });
-            router.replace('/dashboard');
+            const redirect = getPostAuthRedirect();
+            clearPostAuthRedirect();
+            router.replace(redirect);
         } catch (requestError) {
             setError(getErrorMessage(requestError) || t('auth.complete_profile_save_failed'));
         } finally {
