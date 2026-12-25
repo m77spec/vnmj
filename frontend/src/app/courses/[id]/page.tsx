@@ -13,9 +13,9 @@ type Props = {
 
 const getCourse = cache(async (id: string): Promise<Course | null> => {
     try {
-        const res = await fetch(`${API_BASE_URL}/courses/${encodeURIComponent(id)}`, { cache: 'no-store' });
+        const res = await fetch(`${API_BASE_URL}/courses/${encodeURIComponent(id)}/summary`, { cache: 'no-store' });
         if (!res.ok) return null;
-        return await res.json();
+        return { ...(await res.json()), detailsLoaded: false };
     } catch {
         return null;
     }

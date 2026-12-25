@@ -27,6 +27,14 @@ export class CoursesController {
         return this.coursesService.listOpenings(id, allowUnpublished, req?.user);
     }
 
+    @ApiOperation({ summary: 'Get public course details without the lesson outline' })
+    @ApiResponse({ status: 200, description: 'Public course summary returned.' })
+    @ApiResponse({ status: 404, description: 'Course not found.' })
+    @Get(':id/summary')
+    findSummary(@Param('id') id: string) {
+        return this.coursesService.findSummary(id);
+    }
+
     @ApiOperation({ summary: 'Get specific course details' })
     @ApiResponse({ status: 200, description: 'Detailed course structure returned.' })
     @ApiResponse({ status: 404, description: 'Course not found.' })

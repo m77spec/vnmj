@@ -486,6 +486,44 @@ export class CoursesService {
         });
     }
 
+    async findSummary(id: string) {
+        const openingsWhere = await this.visibleOpeningsFilter(false);
+        const course = await this.prisma.course.findFirst({
+            where: {
+                id,
+                archivedAt: null,
+                learningPathCourses: { some: { path: { isPublished: true } } },
+            },
+            include: {
+                instructor: { select: publicInstructorSelect },
+                openings: {
+                    where: openingsWhere,
+                    orderBy: { createdAt: 'desc' },
+                    include: this.openingInclude,
+                },
+                _count: {
+                    select: {
+                        enrollments: true,
+                        modules: { where: { openingId: null } },
+                    },
+                },
+                objectives: { orderBy: { orderIndex: 'asc' } },
+                prerequisites: { orderBy: { orderIndex: 'asc' } },
+                audiences: { orderBy: { orderIndex: 'asc' } },
+                faqs: { orderBy: { orderIndex: 'asc' } },
+                gallery: { orderBy: { orderIndex: 'asc' } },
+            },
+        });
+        if (!course) throw new NotFoundException('Course not found');
+
+        const shaped = mapPublicCourse(course);
+        return this.hidePublicEnrollmentCounts({
+            ...shaped,
+            openings: shaped.openings?.map((opening) => this.stripClassroomLink(opening)),
+            detailsLoaded: false,
+        });
+    }
+
     async findOne(id: string, includeUnpublished = false, viewer?: CourseViewer) {
         const openingsWhere = await this.visibleOpeningsFilter(includeUnpublished, viewer);
         const sessionManagedOpeningIds = await this.sessionManagedOpeningIds(viewer);

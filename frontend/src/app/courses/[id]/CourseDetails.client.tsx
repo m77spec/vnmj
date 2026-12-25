@@ -107,6 +107,7 @@ export interface Course {
     gallery?: { url: string }[];
     instructor?: PublicInstructorCard | null;
     openings?: Opening[];
+    detailsLoaded?: boolean;
     /**
      * What the signed-in viewer may do with this course, from the API. Absent
      * on the anonymous server render, which is why the page re-fetches with a
@@ -295,11 +296,10 @@ export default function CourseDetailsPage({ initialCourse }: { initialCourse?: C
         // of the page. That is why an approved student sitting in a closed
         // batch never saw the chat tab at all.
         const hasAnonymousCopy = !!initialCourse;
-        if (!isPreview && !user && hasAnonymousCopy) {
+        if (!isPreview && !user && hasAnonymousCopy && initialCourse?.detailsLoaded) {
             // `loading` already started as `!initialCourse`, so the guest path
-            // needs no state write here. Leaving the server copy on screen also
-            // avoids a spinner flash for a signed-in viewer whose own copy is
-            // still in flight below.
+            // needs no state write here. A summary is intentionally not enough
+            // to render the lesson outline, so it continues to the full fetch.
             return;
         }
         // No viewer and no server copy (the render failed): fetch anonymously
@@ -315,10 +315,11 @@ export default function CourseDetailsPage({ initialCourse }: { initialCourse?: C
                     const loadedCourse = res.data as Course;
                     setCourse(isPreview ? {
                         ...loadedCourse,
+                        detailsLoaded: true,
                         openings: loadedCourse.openings?.map((openingItem) => (
                             openingItem.status === 'DRAFT' ? { ...openingItem, status: 'OPEN' } : openingItem
                         )),
-                    } : loadedCourse);
+                    } : { ...loadedCourse, detailsLoaded: true });
                 }
             } catch {
                 if (!cancelled) toast.error(t('courseDetail.failed_load'));
