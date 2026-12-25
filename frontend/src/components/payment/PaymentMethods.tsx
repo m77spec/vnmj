@@ -3,12 +3,20 @@
 import { useState } from 'react';
 import { API_BASE_URL } from '@/lib/api';
 import { useI18n } from '@/lib/i18n-context';
-import { AlertTriangle, CheckCircle2, CreditCard, ImageIcon, PlayCircle, X } from 'lucide-react';
+import {
+    AlertTriangle,
+    CheckCircle2,
+    Copy,
+    CreditCard,
+    ReceiptText,
+    X,
+} from 'lucide-react';
 
 export interface PaymentGateway {
     id: string;
     name: string;
     instructions: string;
+    walletGuideImageUrl?: string | null;
     guideImages?: string[] | null;
     guideVideoUrl?: string | null;
 }
@@ -39,6 +47,17 @@ export default function PaymentMethods({
 }: Props) {
     const { t } = useI18n();
     const [zoom, setZoom] = useState<string | null>(null);
+    const [copiedId, setCopiedId] = useState<string | null>(null);
+
+    const copyInstructions = async (gateway: PaymentGateway) => {
+        try {
+            await navigator.clipboard.writeText(gateway.instructions);
+            setCopiedId(gateway.id);
+            window.setTimeout(() => setCopiedId((current) => current === gateway.id ? null : current), 1800);
+        } catch {
+            setCopiedId(null);
+        }
+    };
 
     if (loading) {
         return (
@@ -97,41 +116,62 @@ export default function PaymentMethods({
                                         <CreditCard size={16} className="text-brand-gold flex-shrink-0" />
                                         {gateway.name}
                                     </span>
-                                    <span className={`block text-sm whitespace-pre-wrap mt-1 leading-relaxed ${dark ? 'text-gray-400' : 'text-gray-600'}`}>
-                                        {gateway.instructions}
-                                    </span>
-                                    {(images.length > 0 || video) && (
-                                        <span className={`mt-2 inline-flex items-center gap-1.5 text-xs font-bold ${dark ? 'text-brand-gold-light' : 'text-brand-gold-dark'}`}>
-                                            {images.length > 0 && <><ImageIcon size={13} /> {t('payment.guide_media')}</>}
-                                            {video && <><PlayCircle size={13} /> {t('payment.guide_video')}</>}
+                                    {!selected && (
+                                        <span className={`mt-1.5 inline-flex items-center gap-1.5 text-xs font-bold ${dark ? 'text-brand-gold-light' : 'text-brand-gold-dark'}`}>
+                                            {t('payment.select_to_view_steps')}
                                         </span>
                                     )}
                                 </span>
                             </button>
 
-                            {selected && (images.length > 0 || video) && (
+                            {selected && (
                                 <div className="px-4 pb-4 space-y-3">
-                                    {images.length > 0 && (
-                                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                                            {images.map((img) => (
-                                                <button
-                                                    key={img}
-                                                    type="button"
-                                                    onClick={() => setZoom(mediaUrl(img))}
-                                                    className={`group relative aspect-square rounded-lg overflow-hidden border transition cursor-pointer ${
-                                                        dark ? 'border-white/10 hover:border-brand-gold' : 'border-gray-200 hover:border-brand-gold'
-                                                    }`}
-                                                >
-                                                    <img
-                                                        src={mediaUrl(img) || ''}
-                                                        alt={t('payment.guide_media')}
-                                                        loading="lazy"
-                                                        className="w-full h-full object-cover group-hover:scale-105 transition-transform"
-                                                    />
-                                                </button>
-                                            ))}
+                                    <div className={`rounded-2xl border p-4 ${dark ? 'border-white/10 bg-black/10' : 'border-brand-mist bg-brand-white'}`}>
+                                        <div className="flex items-center justify-between gap-3 mb-3">
+                                            <div className={`flex items-center gap-2 text-sm font-black ${dark ? 'text-white' : 'text-brand-navy'}`}>
+                                                <ReceiptText size={16} className="text-brand-gold" />
+                                                {t('payment.payment_steps')}
+                                            </div>
+                                            <button
+                                                type="button"
+                                                onClick={() => void copyInstructions(gateway)}
+                                                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition cursor-pointer ${dark ? 'bg-white/5 text-gray-300 hover:bg-white/10' : 'bg-brand-mist/70 text-brand-navy hover:bg-brand-mist'}`}
+                                            >
+                                                <Copy size={13} />
+                                                {copiedId === gateway.id ? t('payment.copied') : t('payment.copy_steps')}
+                                            </button>
                                         </div>
-                                    )}
+                                        <p className={`text-sm whitespace-pre-wrap leading-7 ${dark ? 'text-gray-300' : 'text-brand-charcoal'}`}>
+                                            {gateway.instructions}
+                                        </p>
+                                    </div>
+
+                                    {(() => {
+                                        const legacyImage = mediaUrl(gateway.walletGuideImageUrl);
+                                        const allImages = [
+                                            ...images,
+                                            ...(legacyImage && !images.includes(gateway.walletGuideImageUrl || '') ? [gateway.walletGuideImageUrl!] : []),
+                                        ];
+                                        return allImages.length > 0 ? (
+                                            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                                                {allImages.map((img) => (
+                                                    <button
+                                                        key={img}
+                                                        type="button"
+                                                        onClick={() => setZoom(mediaUrl(img))}
+                                                        className={`group relative aspect-square rounded-lg overflow-hidden border transition cursor-pointer ${dark ? 'border-white/10 hover:border-brand-gold' : 'border-gray-200 hover:border-brand-gold'}`}
+                                                    >
+                                                        <img
+                                                            src={mediaUrl(img) || ''}
+                                                            alt={t('payment.guide_media')}
+                                                            loading="lazy"
+                                                            className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+                                                        />
+                                                    </button>
+                                                ))}
+                                            </div>
+                                        ) : null;
+                                    })()}
                                     {video && (
                                         <video
                                             src={video}

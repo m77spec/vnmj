@@ -8,7 +8,7 @@ import toast from 'react-hot-toast';
 import {
     BookOpen, Clock, User, CheckCircle, Loader, Award, Users,
     CalendarDays, Globe, ChevronDown, GraduationCap, PlayCircle, MessagesSquare, ListChecks, Target,
-    AlertTriangle, ClipboardList, Settings2, Radio
+    AlertTriangle, ClipboardList, Settings2, Radio, ShieldCheck, X
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
 import { useI18n } from '@/lib/i18n-context';
@@ -330,6 +330,15 @@ export default function CourseDetailsPage({ initialCourse }: { initialCourse?: C
         fetchCourse();
         return () => { cancelled = true; };
     }, [id, t, user, initialCourse, isPreview]);
+
+    useEffect(() => {
+        if (!selectedOpening) return;
+        const handleKeyDown = (event: KeyboardEvent) => {
+            if (event.key === 'Escape' && !isSubmitting) setSelectedOpening(null);
+        };
+        window.addEventListener('keydown', handleKeyDown);
+        return () => window.removeEventListener('keydown', handleKeyDown);
+    }, [selectedOpening, isSubmitting]);
 
     useEffect(() => {
         if (isPreview || !course || lastViewedCourse.current === course.id) return;
@@ -1249,14 +1258,49 @@ export default function CourseDetailsPage({ initialCourse }: { initialCourse?: C
 
             {/* Enrollment Modal with Receipt Upload */}
             {!isPreview && selectedOpening && (
-                <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-3 sm:p-4">
-                    <div className={`rounded-3xl w-full max-w-lg p-5 sm:p-8 shadow-2xl transform transition-all max-h-[90vh] overflow-y-auto ${dark ? 'bg-surface border border-line' : 'bg-surface-raised border border-line'}`}>
-                        <h2 className={`text-xl sm:text-2xl font-black mb-2 break-words text-ink`}>
-                            {t('explore.enroll_in')} {pick(course, 'title')}
-                        </h2>
-                        <p className={`mb-4 ${dark ? 'text-ink-muted' : 'text-ink-subtle'}`}>
-                            {t('explore.transfer_part1')} <strong className="text-accent">{formatPrice(selectedOpening.price, { currency: selectedOpening.currency, locale })}</strong> {t('explore.transfer_part2')}
-                        </p>
+                <div
+                    className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-3 sm:p-4"
+                    onMouseDown={(event) => {
+                        if (event.target === event.currentTarget && !isSubmitting) setSelectedOpening(null);
+                    }}
+                >
+                    <div
+                        role="dialog"
+                        aria-modal="true"
+                        aria-labelledby="payment-dialog-title"
+                        className={`rounded-3xl w-full max-w-lg p-5 sm:p-8 shadow-2xl transform transition-all max-h-[90vh] overflow-y-auto ${dark ? 'bg-surface border border-line' : 'bg-surface-raised border border-line'}`}
+                    >
+                        <div className="relative mb-5 pe-10">
+                            <h2 id="payment-dialog-title" className="text-xl sm:text-2xl font-black break-words text-ink">
+                                {t('explore.enroll_in')} {pick(course, 'title')}
+                            </h2>
+                            <button
+                                type="button"
+                                onClick={() => setSelectedOpening(null)}
+                                disabled={isSubmitting}
+                                aria-label={t('common.cancel')}
+                                className="absolute -top-1 end-0 w-9 h-9 rounded-full flex items-center justify-center text-ink-muted hover:text-ink hover:bg-ink/[0.06] transition cursor-pointer disabled:opacity-50"
+                            >
+                                <X size={20} />
+                            </button>
+                        </div>
+
+                        <div className={`mb-5 rounded-2xl border p-4 ${dark ? 'bg-black/10 border-white/10' : 'bg-brand-mist/50 border-brand-mist'}`}>
+                            <div className="flex items-center justify-between gap-4">
+                                <span className={`text-sm font-bold ${dark ? 'text-gray-300' : 'text-brand-charcoal'}`}>
+                                    {t('payment.amount_due')}
+                                </span>
+                                <span className="text-xl sm:text-2xl font-black text-accent" dir="ltr">
+                                    {formatPrice(coupon?.finalAmount ?? selectedOpening.price, { currency: selectedOpening.currency, locale })}
+                                </span>
+                            </div>
+                            {coupon && (
+                                <div className="mt-2 flex items-center justify-between text-xs text-emerald-500 font-bold">
+                                    <span>{coupon.name} · {coupon.code}</span>
+                                    <span>-{formatPrice(coupon.amountOff, { currency: selectedOpening.currency, locale })}</span>
+                                </div>
+                            )}
+                        </div>
 
                         <div className="mb-6">
                             <label className={`block text-sm font-bold uppercase tracking-wider mb-2 ${dark ? 'text-ink-muted' : 'text-ink'}`}>
@@ -1325,7 +1369,19 @@ export default function CourseDetailsPage({ initialCourse }: { initialCourse?: C
                                     {t('payment.receipt_section_locked')}
                                 </p>
                             ) : (
-                                <ReceiptDropzone file={receiptFile} onChange={setReceiptFile} dark={dark} disabled={isSubmitting} />
+                                <>
+                                    <ReceiptDropzone
+                                        file={receiptFile}
+                                        onChange={setReceiptFile}
+                                        onError={(message) => toast.error(message)}
+                                        dark={dark}
+                                        disabled={isSubmitting}
+                                    />
+                                    <p className={`mt-3 flex items-start gap-2 text-xs leading-relaxed ${dark ? 'text-gray-400' : 'text-gray-500'}`}>
+                                        <ShieldCheck size={15} className="mt-0.5 flex-shrink-0 text-emerald-500" />
+                                        {t('payment.secure_review')}
+                                    </p>
+                                </>
                             )}
                         </div>
 

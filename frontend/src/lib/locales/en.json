@@ -143,7 +143,16 @@
         "select_method_first": "Choose a payment method first",
         "receipt_section_locked": "Select a payment method above to unlock the receipt upload.",
         "chosen_method": "You chose",
-        "change_method": "Change method"
+        "change_method": "Change method",
+        "select_to_view_steps": "Select to view payment steps",
+        "payment_steps": "Payment steps",
+        "copy_steps": "Copy steps",
+        "copied": "Copied",
+        "max_file_size": "Maximum 5 MB",
+        "receipt_type_error": "Only JPG, PNG or PDF receipt files are allowed.",
+        "receipt_size_error": "The receipt must not exceed 5 MB.",
+        "amount_due": "Amount due",
+        "secure_review": "Your receipt will be reviewed by the finance team before enrollment approval."
     },
     "payments": {
         "heading": "Payments & Financial Records",

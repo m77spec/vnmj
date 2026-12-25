@@ -143,7 +143,16 @@
         "select_method_first": "اختر وسيلة الدفع أولاً",
         "receipt_section_locked": "اختر وسيلة الدفع أعلاه لتفعيل رفع إشعار التحويل.",
         "chosen_method": "اخترت",
-        "change_method": "تغيير الوسيلة"
+        "change_method": "تغيير الوسيلة",
+        "select_to_view_steps": "اضغط لعرض خطوات الدفع",
+        "payment_steps": "خطوات الدفع",
+        "copy_steps": "نسخ الخطوات",
+        "copied": "تم النسخ",
+        "max_file_size": "حد أقصى 5 ميجابايت",
+        "receipt_type_error": "يُسمح فقط بصور JPG أو PNG أو ملف PDF.",
+        "receipt_size_error": "حجم الإشعار يجب ألا يتجاوز 5 ميجابايت.",
+        "amount_due": "المبلغ المستحق",
+        "secure_review": "ستتم مراجعة الإشعار من فريق المالية قبل اعتماد التسجيل."
     },
     "payments": {
         "heading": "الدفعات والسجل المالي",

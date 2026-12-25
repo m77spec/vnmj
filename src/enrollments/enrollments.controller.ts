@@ -92,6 +92,10 @@ export class EnrollmentsController {
             await removeUploadedFile(file);
             throw new BadRequestException('openingId is required.');
         }
+        if (!gatewayId) {
+            await removeUploadedFile(file);
+            throw new BadRequestException('gatewayId is required.');
+        }
         try {
             return await this.enrollmentsService.enrollWithReceipt(
                 openingId,
