@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { cache } from 'react';
 import CourseDetails, { type Course } from './CourseDetails.client';
 import JsonLd from '@/components/JsonLd';
 import { API_BASE_URL, SITE_URL } from '@/lib/deployment-urls';
@@ -10,7 +11,7 @@ type Props = {
     searchParams: Promise<{ preview?: string | string[] }>;
 };
 
-async function getCourse(id: string): Promise<Course | null> {
+const getCourse = cache(async (id: string): Promise<Course | null> => {
     try {
         const res = await fetch(`${API_BASE_URL}/courses/${encodeURIComponent(id)}`, { cache: 'no-store' });
         if (!res.ok) return null;
@@ -18,7 +19,7 @@ async function getCourse(id: string): Promise<Course | null> {
     } catch {
         return null;
     }
-}
+});
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
     const { id } = await params;

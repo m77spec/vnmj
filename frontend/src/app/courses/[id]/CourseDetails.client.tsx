@@ -1134,7 +1134,7 @@ export default function CourseDetailsPage({ initialCourse }: { initialCourse?: C
                                         {course.gallery.map((g, idx) => (
                                             <a key={idx} href={`${API_BASE_URL}${g.url}`} target="_blank" rel="noreferrer" className={`group overflow-hidden rounded-2xl transition ${dark ? 'border border-line hover:border-brand-gold/20' : 'border border-line hover:border-brand-gold/40'}`}>
                                                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                                                <img src={`${API_BASE_URL}${g.url}`} alt={`gallery-${idx}`} className="w-full h-32 object-cover group-hover:scale-105 transition-transform duration-500" />
+                                                <img src={`${API_BASE_URL}${g.url}`} alt={`gallery-${idx}`} loading="lazy" decoding="async" className="w-full h-32 object-cover group-hover:scale-105 transition-transform duration-500" />
                                             </a>
                                         ))}
                                     </div>
